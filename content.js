@@ -197,8 +197,8 @@ function extractClasses() {
         const courseText = nextP.textContent;
         console.log(`  Next sibling text: ${courseText.substring(0, 50)}`);
 
-        // Pattern: "20 - Introduction to..."
-        const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
+        // Pattern: "20 - Introduction to..." OR "A - Leadership Laboratory"
+        const courseMatch = courseText.match(/^([A-Z]|\d{1,3}[A-Z]?)\s*[-–—]/);
 
         if (courseMatch) {
           const courseNumber = courseMatch[1];
