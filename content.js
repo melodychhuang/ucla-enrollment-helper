@@ -1,8 +1,10 @@
-console.log('🔥 UCLA Enrollment Helper v3.3 - Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.4 - Loaded 🔥');
 
 const REFRESH_RATE = 1000;
+const VALIDATION_CHECK_RATE = 500; // Check dropdown state every 500ms
 let monitoring = false;
 let monitorInterval = null;
+let validationInterval = null;
 let lastNotifiedSections = new Set();
 
 setTimeout(init, 2000);
@@ -10,6 +12,39 @@ setTimeout(init, 2000);
 function init() {
   console.log('Initializing UCLA Enrollment Helper...');
   createUI();
+  // Start monitoring dropdown state immediately
+  startValidationMonitoring();
+}
+
+function startValidationMonitoring() {
+  // Update UI with current dropdown state
+  updateDropdownStatus();
+  // Check every 500ms for changes
+  validationInterval = setInterval(updateDropdownStatus, VALIDATION_CHECK_RATE);
+}
+
+function updateDropdownStatus() {
+  if (monitoring) return; // Don't update if already monitoring
+
+  const validation = validateAlternatesExpanded();
+
+  let html = '';
+  if (validation.totalAlternates === 0) {
+    html = `<div class="eh-status">✅ No alternates on this page<br><br>Click "Start Monitor" to begin tracking</div>`;
+  } else if (validation.allExpanded) {
+    html = `<div class="eh-status" style="background: #d1fae5; color: #065f46;">
+      ✅ All ${validation.totalAlternates} alternate dropdown(s) are expanded!<br><br>
+      Click "Start Monitor" to begin tracking
+    </div>`;
+  } else {
+    html = `<div class="eh-warning">
+      ⚠️ <strong>Alternates Status:</strong> ${validation.expandedAlternates}/${validation.totalAlternates} expanded<br><br>
+      Please click on all "X Alternate(s) for" links to expand them.<br><br>
+      <small>The monitor will not start until all alternates are expanded.</small>
+    </div>`;
+  }
+
+  updateContent(html);
 }
 
 function createUI() {
@@ -162,7 +197,8 @@ function toggleMonitoring() {
     btn.textContent = 'Start Monitor';
     btn.classList.remove('eh-btn-stop');
     lastNotifiedSections.clear();
-    updateContent('<div class="eh-status">Monitoring stopped</div>');
+    // Restart validation monitoring
+    startValidationMonitoring();
   } else {
     // Check if all alternates dropdowns are opened before starting
     const validation = validateAlternatesExpanded();
@@ -181,6 +217,8 @@ function toggleMonitoring() {
     monitoring = true;
     btn.textContent = 'Stop Monitor';
     btn.classList.add('eh-btn-stop');
+    // Stop validation monitoring while we're actively monitoring
+    clearInterval(validationInterval);
     runAnalysis();
     monitorInterval = setInterval(runAnalysis, REFRESH_RATE);
   }
@@ -191,14 +229,28 @@ function validateAlternatesExpanded() {
   const alternateToggles = document.querySelectorAll('[id^="altTog"]');
   const totalAlternates = alternateToggles.length;
 
-  // Find all expanded alternate panels
-  const expandedPanels = document.querySelectorAll('[id^="altPanel-"][style*="display: block"], [id^="altPanel-"][style*="display:block"]');
-  const expandedAlternates = expandedPanels.length;
+  // Find all alternate panels and check if they're actually visible
+  const alternatePanels = document.querySelectorAll('[id^="altPanel-"]');
+  let expandedAlternates = 0;
+
+  alternatePanels.forEach(panel => {
+    // Check if panel is visible using multiple methods
+    const isVisible = panel.offsetHeight > 0 ||
+                     panel.offsetWidth > 0 ||
+                     window.getComputedStyle(panel).display !== 'none';
+
+    if (isVisible) {
+      expandedAlternates++;
+      console.log(`Panel ${panel.id} is VISIBLE`);
+    } else {
+      console.log(`Panel ${panel.id} is HIDDEN`);
+    }
+  });
 
   console.log(`Validation: ${expandedAlternates}/${totalAlternates} alternates expanded`);
 
   return {
-    allExpanded: totalAlternates === expandedAlternates,
+    allExpanded: totalAlternates > 0 && totalAlternates === expandedAlternates,
     totalAlternates,
     expandedAlternates
   };
