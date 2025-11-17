@@ -155,15 +155,32 @@ function extractClasses() {
 
   // Build a map of class indices to class names FIRST
   const classNameMap = new Map();
-  document.querySelectorAll('tr[id*="courseListView_ctrl"]').forEach(row => {
-    if (!row.id.includes('sectionListView')) {
-      const match = row.id.match(/ctrl(\d+)/);
+
+  // Debug: log all row IDs to understand structure
+  const allRows = document.querySelectorAll('tr[id]');
+  console.log(`Total rows with IDs: ${allRows.length}`);
+
+  // Look for class header rows - they should be siblings/parents of section rows
+  allRows.forEach(row => {
+    const rowId = row.id;
+
+    // Skip section rows
+    if (rowId.includes('sectionListView')) return;
+
+    // Look for rows with courseListView pattern
+    if (rowId.includes('courseListView')) {
+      const match = rowId.match(/ctrl(\d+)/);
       if (match) {
         const idx = match[1];
-        const classMatch = row.textContent.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-–—]/);
+        const text = row.textContent;
+
+        // Try to find class code in the row's text
+        const classMatch = text.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-–—]/);
         if (classMatch) {
           classNameMap.set(idx, classMatch[1]);
           console.log(`Map: ctrl${idx} → ${classMatch[1]}`);
+        } else {
+          console.log(`Found row ctrl${idx} but no class match. Text: ${text.substring(0, 100)}`);
         }
       }
     }
