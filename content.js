@@ -1,4 +1,4 @@
-console.log('🔥 UCLA Enrollment Helper v3.5 - Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.6 - Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
@@ -184,19 +184,42 @@ function runAnalysis() {
 function extractClasses() {
   const classes = [];
 
-  // Find all class panels - they typically have an id like "classRow_xxxxx"
-  const classPanels = document.querySelectorAll('[id^="classRow_"]');
+  // Strategy: Find all elements that contain "Class X:" pattern in their text
+  // Then find the parent container for that class
+  const allElements = document.querySelectorAll('*');
+  const classHeaders = [];
 
-  console.log(`Found ${classPanels.length} class panels`);
+  allElements.forEach(el => {
+    const text = el.textContent || '';
+    // Look for "Class X: Subject" pattern where this element directly contains it
+    if (/^Class\s+\d+:\s+\w/.test(text.trim()) && text.length < 200) {
+      // Make sure it's a header element, not a huge container
+      classHeaders.push(el);
+    }
+  });
 
-  classPanels.forEach((panel, index) => {
+  console.log(`Found ${classHeaders.length} class headers via text search`);
+
+  // For each header, find the parent panel/container
+  classHeaders.forEach((header, index) => {
     try {
+      // Find the closest parent that contains the full class info
+      let panel = header;
+      while (panel && panel !== document.body) {
+        // Look for a substantial container (likely has an id and good size)
+        if (panel.id || panel.offsetHeight > 100) {
+          break;
+        }
+        panel = panel.parentElement;
+      }
+
+      console.log(`Class ${index + 1} header found, parsing panel:`, panel?.id || 'no-id');
       const classData = parseClassPanel(panel, index + 1);
       if (classData) {
         classes.push(classData);
       }
     } catch (error) {
-      console.error(`Error parsing class panel ${index + 1}:`, error);
+      console.error(`Error parsing class ${index + 1}:`, error);
     }
   });
 
@@ -204,13 +227,23 @@ function extractClasses() {
 }
 
 function parseClassPanel(panel, classNumber) {
+  if (!panel) {
+    console.log(`Class ${classNumber}: No panel found`);
+    return null;
+  }
+
   // Extract class name from the header
-  const headerText = panel.innerText || '';
+  const headerText = panel.innerText || panel.textContent || '';
+
+  if (!headerText) {
+    console.log(`Class ${classNumber}: No text in panel`);
+    return null;
+  }
+
+  console.log(`Class ${classNumber} text preview:`, headerText.substring(0, 200));
 
   // Try to find the subject area and course number + name
   // Format is typically: "Class X: Subject Area\n\nCOURSE_NUM - Course Name"
-  const lines = headerText.split('\n').filter(line => line.trim());
-
   let subjectArea = '';
   let courseName = '';
   let fullCourseName = '';
@@ -222,7 +255,8 @@ function parseClassPanel(panel, classNumber) {
   }
 
   // Find course number and name (e.g., "20 - Introduction to Statistical Programming with R")
-  const courseMatch = headerText.match(/\n(\w+)\s+-\s+(.+?)(?:\n|Final Exam:)/);
+  // Try multiple patterns
+  const courseMatch = headerText.match(/\n([A-Z0-9]+)\s+-\s+(.+?)(?:\n|Final Exam:|Change Section)/i);
   if (courseMatch) {
     const courseNum = courseMatch[1];
     const courseTitle = courseMatch[2].trim();
@@ -231,6 +265,11 @@ function parseClassPanel(panel, classNumber) {
   } else {
     // Fallback: just use subject area
     fullCourseName = subjectArea;
+  }
+
+  if (!fullCourseName) {
+    console.log(`Class ${classNumber}: Could not parse class name`);
+    return null;
   }
 
   console.log(`Class ${classNumber}: ${fullCourseName}`);
@@ -253,51 +292,73 @@ function parseClassPanel(panel, classNumber) {
 function parseSections(panel) {
   const sections = [];
 
-  // Find all rows in the section table
-  const sectionRows = panel.querySelectorAll('tr[id^="sectionRow_"], tr[id^="lecRow_"], tr[id^="disRow_"], tr[id^="labRow_"]');
+  // Try multiple strategies to find section rows
+  let sectionRows = panel.querySelectorAll('tr[id*="Row"], tr[id*="row"]');
 
-  sectionRows.forEach(row => {
+  // Filter to only rows that look like section rows
+  sectionRows = Array.from(sectionRows).filter(row => {
+    const text = row.innerText || '';
+    // Look for typical section indicators
+    return /Lec|Dis|Lab|Sem|Tut/i.test(text) ||
+           /Open|Closed|Waitl/i.test(text) ||
+           /[MTWRF]/.test(text);
+  });
+
+  console.log(`  Found ${sectionRows.length} potential section rows`);
+
+  sectionRows.forEach((row, idx) => {
     try {
       const cells = row.querySelectorAll('td');
-      if (cells.length < 5) return;
+      const rowText = row.innerText || row.textContent || '';
 
-      const sectionType = row.innerText.includes('Lec') ? 'Lecture' :
-                         row.innerText.includes('Dis') ? 'Discussion' :
-                         row.innerText.includes('Lab') ? 'Lab' : 'Section';
+      if (cells.length < 3) {
+        console.log(`  Row ${idx + 1}: Too few cells (${cells.length}), skipping`);
+        return;
+      }
 
-      const statusCell = cells[1] || cells[0];
-      const statusText = statusCell.innerText.trim();
-      const isOpen = statusText.includes('Open') || statusText.includes('Waitl');
-      const enrollment = statusText;
+      // Determine section type
+      const sectionType = rowText.includes('Lec') ? 'Lecture' :
+                         rowText.includes('Dis') ? 'Discussion' :
+                         rowText.includes('Lab') ? 'Lab' :
+                         rowText.includes('Sem') ? 'Seminar' :
+                         rowText.includes('Tut') ? 'Tutorial' : 'Section';
+
+      // Find status (Open/Closed/Waitlist)
+      let isOpen = false;
+      let enrollment = '';
+
+      Array.from(cells).forEach(cell => {
+        const cellText = cell.innerText || cell.textContent || '';
+        if (/Open|Closed|Waitl/i.test(cellText)) {
+          enrollment = cellText.trim();
+          isOpen = /Open|Waitl/i.test(cellText);
+        }
+      });
 
       // Extract days and time
-      const daysCell = Array.from(cells).find(cell => {
-        const text = cell.innerText;
-        return /[MTWRF]/.test(text) && text.length < 20;
-      });
+      const daysMatch = rowText.match(/\b([MTWRF]{1,5})\b/);
+      const timeMatch = rowText.match(/(\d{1,2}(?::\d{2})?[ap]m-\d{1,2}(?::\d{2})?[ap]m)/i);
 
-      const timeCell = Array.from(cells).find(cell => {
-        const text = cell.innerText;
-        return /\d{1,2}[ap]m-\d{1,2}[ap]m|\d{1,2}:\d{2}[ap]m/.test(text);
-      });
+      const days = daysMatch ? daysMatch[1] : '';
+      const time = timeMatch ? timeMatch[1] : '';
 
-      const days = daysCell ? daysCell.innerText.trim() : '';
-      const time = timeCell ? timeCell.innerText.trim() : '';
-
-      sections.push({
-        type: sectionType,
-        isOpen,
-        enrollment,
-        days,
-        time,
-        fullInfo: row.innerText.replace(/\n+/g, ' ').trim()
-      });
+      if (enrollment || days || time) {
+        sections.push({
+          type: sectionType,
+          isOpen,
+          enrollment,
+          days,
+          time,
+          fullInfo: rowText.replace(/\n+/g, ' ').trim()
+        });
+        console.log(`  Parsed section: ${sectionType} - ${days} ${time} - ${enrollment}`);
+      }
     } catch (error) {
       console.error('Error parsing section row:', error);
     }
   });
 
-  console.log(`  Found ${sections.length} sections`);
+  console.log(`  Extracted ${sections.length} sections`);
   return sections;
 }
 
