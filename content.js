@@ -256,7 +256,8 @@ function extractClassData() {
 
   // Extract all class entries
   // Pattern: "Class 1: Department\n\nCourse# - Course Name"
-  const classPattern = /Class\s+(\d+):\s*([^\n]+)\n\n(\d+|[A-Z]+)\s*-\s*([^\n]+)/g;
+  // Course# can be alphanumeric like "20B", "32B", "A", etc.
+  const classPattern = /Class\s+(\d+):\s*([^\n]+)\n\n([A-Z0-9]+)\s*-\s*([^\n]+)/g;
 
   let match;
   let matchCount = 0;
@@ -341,13 +342,17 @@ function parseSections(text) {
   const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t]+)\t[^\n]*\n(Open|Closed|Waitlist|Enrolled)\n([^\t]*)\t[^\t]*\t([MTWRF]+)\t(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
 
   let sectionMatch;
+  let matchCount = 0;
   while ((sectionMatch = sectionRegex.exec(text)) !== null) {
+    matchCount++;
     const sectionType = sectionMatch[1]; // Lec, Dis, Lab
     const sectionNum = sectionMatch[2].trim();
     const status = sectionMatch[3];
     const statusDetail = sectionMatch[4].trim();
     const days = sectionMatch[5];
     const time = sectionMatch[6];
+
+    console.log(`  Found ${sectionType} ${sectionNum} - ${days} ${time}`);
 
     const seatInfo = parseSeatStatus(status + ' ' + statusDetail);
     const timeSlots = parseTimeSlots(days, time);
@@ -361,7 +366,7 @@ function parseSections(text) {
     });
   }
 
-  console.log(`parseSections found ${sections.length} sections`);
+  console.log(`parseSections: regex matched ${matchCount} times, found ${sections.length} sections`);
   return sections;
 }
 
@@ -830,6 +835,23 @@ function displayResults(classData, plans) {
 
     const isExpanded = !collapsedPlans.has(`plan-${index}`);
 
+    // Build class list for this plan
+    let classList = '';
+    plan.forEach((selection, i) => {
+      const classNum = i + 1;
+      classList += `<div style="margin: 4px 0; padding-left: 8px; font-size: 11px;">`;
+      classList += `<strong>Class ${classNum}:</strong> ${selection.name}<br>`;
+
+      // Show sections
+      selection.sections.forEach(sec => {
+        classList += `&nbsp;&nbsp;• ${sec.type} ${sec.number} - ${sec.timeSlots.map(ts =>
+          `${ts.days.map(d => d[0]).join('')} ${formatTime(ts.startTime)}-${formatTime(ts.endTime)}`
+        ).join(', ')}<br>`;
+      });
+
+      classList += `</div>`;
+    });
+
     html += `
       <div class="eh-plan ${planClass}">
         <div class="eh-plan-header" onclick="togglePlan(${index})">
@@ -839,7 +861,9 @@ function displayResults(classData, plans) {
           </div>
         </div>
         <div class="eh-plan-body ${isExpanded ? 'expanded' : ''}">
-          ${swaps.length === 0 ? '<div>No changes from Plan A</div>' : swaps.map(swap => `
+          ${classList}
+          ${swaps.length > 0 ? '<div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e5e7eb;"><strong>Changes from Plan A:</strong></div>' : ''}
+          ${swaps.map(swap => `
             <div class="eh-swap">
               ${swap.from} → ${swap.to} ${swap.status === 'open' ? '✓' : swap.status === 'waitlist' ? '⏳' : '🚫'}
             </div>
@@ -855,6 +879,11 @@ function displayResults(classData, plans) {
 function updateContent(html) {
   const content = document.getElementById('eh-content');
   if (content) content.innerHTML = html;
+}
+
+function formatTime(time) {
+  if (!time) return '';
+  return `${time.hour}:${time.minute.toString().padStart(2, '0')}${time.period.toLowerCase()}`;
 }
 
 // Make togglePlan available globally
