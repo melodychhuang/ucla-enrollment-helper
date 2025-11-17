@@ -560,6 +560,70 @@ function filterOpenSections(classes) {
   })).filter(cls => cls.sections.length > 0); // Remove classes with no valid sections
 }
 
+function findAllConflicts(planClasses, enrolledClasses) {
+  // Find all conflicts between Plan sections and Enrolled sections,
+  // as well as conflicts within Plan sections themselves
+  const conflicts = [];
+
+  // Check Plan vs Enrolled conflicts
+  planClasses.forEach(planClass => {
+    planClass.sections.forEach(planSec => {
+      enrolledClasses.forEach(enrolledClass => {
+        enrolledClass.sections.forEach(enrolledSec => {
+          if (hasTimeConflict(planSec, enrolledSec)) {
+            conflicts.push({
+              class1: planClass.name,
+              sec1: planSec,
+              class2: enrolledClass.name,
+              sec2: enrolledSec
+            });
+          }
+        });
+      });
+    });
+  });
+
+  // Check Plan vs Plan conflicts (different classes in plan)
+  for (let i = 0; i < planClasses.length; i++) {
+    for (let j = i + 1; j < planClasses.length; j++) {
+      const class1 = planClasses[i];
+      const class2 = planClasses[j];
+
+      class1.sections.forEach(sec1 => {
+        class2.sections.forEach(sec2 => {
+          if (hasTimeConflict(sec1, sec2)) {
+            conflicts.push({
+              class1: class1.name,
+              sec1: sec1,
+              class2: class2.name,
+              sec2: sec2
+            });
+          }
+        });
+      });
+    }
+  }
+
+  // Also check conflicts within the same Plan class (different sections)
+  planClasses.forEach(planClass => {
+    const sections = planClass.sections;
+    for (let i = 0; i < sections.length; i++) {
+      for (let j = i + 1; j < sections.length; j++) {
+        if (hasTimeConflict(sections[i], sections[j])) {
+          conflicts.push({
+            class1: planClass.name,
+            sec1: sections[i],
+            class2: planClass.name,
+            sec2: sections[j]
+          });
+        }
+      }
+    }
+  });
+
+  return conflicts;
+}
+
 function displayResults(data) {
   let html = '';
 
@@ -623,8 +687,29 @@ function displayResults(data) {
 
         html += '</div>';
 
-        // Find valid combinations from Plan that don't conflict with enrolled OR each other
+        // Find conflicts between Plan and Enrolled classes
         const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
+        const conflicts = findAllConflicts(openPlanClasses, enrolledClasses);
+
+        // Show conflicts if any exist
+        if (conflicts.length > 0) {
+          html += `<div class="eh-section" style="border-left-color: #ef4444;">
+            <div class="eh-section-title">⚠️ Time Conflicts Detected (${conflicts.length})</div>`;
+
+          conflicts.forEach(conflict => {
+            html += `<div style="font-size: 10px; color: #991b1b; padding: 4px 8px; background: #fee2e2; border-radius: 4px; margin-bottom: 4px;">
+              • ${conflict.class1} ${conflict.sec1.type} ${conflict.sec1.sectionNumber} conflicts with ${conflict.class2} ${conflict.sec2.type} ${conflict.sec2.sectionNumber}<br>
+              <span style="font-size: 9px; color: #7f1d1d; padding-left: 8px;">
+                ${conflict.sec1.schedule.days.join(',')} ${conflict.sec1.schedule.startTime}-${conflict.sec1.schedule.endTime} ⚡
+                ${conflict.sec2.schedule.days.join(',')} ${conflict.sec2.schedule.startTime}-${conflict.sec2.schedule.endTime}
+              </span>
+            </div>`;
+          });
+
+          html += '</div>';
+        }
+
+        // Find valid combinations from Plan that don't conflict with enrolled OR each other
         const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
 
         if (validCombos.length === 0) {
