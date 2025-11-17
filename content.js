@@ -1,4 +1,4 @@
-console.log('UCLA Enrollment Helper v3.0: Loaded');
+console.log('🔥 UCLA Enrollment Helper v3.1 - ALTERNATES FIX: Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
