@@ -215,15 +215,15 @@ function extractClassData() {
   // Get fresh text content each time
   const allText = document.body.innerText;
 
-  // Debug: check if "Alternative" appears anywhere in the page
-  const altCount = (allText.match(/Alternative/gi) || []).length;
-  console.log(`DEBUG: Total page text length: ${allText.length} chars, contains ${altCount} instances of "Alternative"`);
+  // Debug: check if "Alternate" or "Alternates" appears anywhere in the page
+  const altCount = (allText.match(/Alternates?/gi) || []).length;
+  console.log(`DEBUG: Total page text length: ${allText.length} chars, contains ${altCount} instances of "Alternate(s)"`);
 
   // If alternatives exist, show a sample
   if (altCount > 0) {
-    const altIndex = allText.indexOf('Alternative');
+    const altIndex = allText.search(/Alternates?/i);
     const sample = allText.substring(Math.max(0, altIndex - 100), Math.min(allText.length, altIndex + 300));
-    console.log('DEBUG: Sample text around "Alternative":', sample);
+    console.log('DEBUG: Sample text around "Alternates":', sample);
   }
 
   // Pattern to match class information
@@ -241,7 +241,7 @@ function extractClassData() {
     // Debug: show a preview of what we captured
     console.log(`Captured text length: ${classText.length} chars, preview: ${classText.substring(0, 150)}...`);
 
-    const sections = parseSections(classText);
+    const sections = parseSections(classText, true);
 
     console.log(`Class ${classNum}: Found ${sections.length} sections, ${sections.filter(s => s.isAlternative).length} alternatives`);
 
@@ -258,7 +258,7 @@ function extractClassData() {
   return classes;
 }
 
-function parseSections(classText) {
+function parseSections(classText, lookForAlternates = false) {
   const sections = [];
 
   // Pattern for different section types: Lec, Dis, Lab, Sem, etc.
@@ -282,19 +282,23 @@ function parseSections(classText) {
 
   console.log(`parseSections: regex matched ${matchCount} times, found ${sections.length} sections`);
 
-  // Debug: show what text we're searching
-  const alternativesLength = classText.match(/Alternative/gi)?.length || 0;
-  console.log(`Looking for alternatives in text of length: ${classText.length}, found "${alternativesLength}" instances of "Alternative"`);
-  if (alternativesLength > 0) {
-    console.log('Sample text containing Alternative:', classText.substring(classText.indexOf('Alternative') - 50, classText.indexOf('Alternative') + 200));
-  }
+  // Only look for alternates if requested (to avoid infinite recursion)
+  if (lookForAlternates) {
+    // Debug: show what text we're searching
+    const alternativesLength = classText.match(/Alternates?/gi)?.length || 0;
+    console.log(`Looking for alternates in text of length: ${classText.length}, found "${alternativesLength}" instances of "Alternate(s)"`);
+    if (alternativesLength > 0) {
+      const altIndex = classText.search(/Alternates?/i);
+      console.log('Sample text containing Alternates:', classText.substring(Math.max(0, altIndex - 50), altIndex + 200));
+    }
 
-  // Also look for alternative section listings
-  const alternatives = findAlternativeSections(classText);
+    // Also look for alternative section listings
+    const alternatives = findAlternativeSections(classText);
 
-  if (alternatives.length > 0) {
-    console.log(`Found ${alternatives.length} alternative sections`);
-    sections.push(...alternatives);
+    if (alternatives.length > 0) {
+      console.log(`Found ${alternatives.length} alternative sections`);
+      sections.push(...alternatives);
+    }
   }
 
   return sections;
@@ -303,11 +307,13 @@ function parseSections(classText) {
 function findAlternativeSections(text) {
   const alternatives = [];
 
-  // Look for "Alternative:" or similar markers
-  const altPattern = /Alternative[s]?:\s*(.+?)(?=(?:Class\s+\d+:|Alternative[s]?:|$))/gis;
+  // Look for "N Alternates for Class N:" followed by sections
+  // Example: "3 Alternates for Class 1: STATS 20"
+  const altPattern = /\d+\s+Alternates?\s+for\s+Class\s+\d+:[^\n]+\n(.+?)(?=(?:\d+\s+Alternates?\s+for\s+Class|\d+\s+Class\s+\d+:|$))/gis;
 
   let match;
   while ((match = altPattern.exec(text)) !== null) {
+    console.log('Found alternates section, parsing...');
     const altText = match[1];
     const altSections = parseSections(altText);
     altSections.forEach(section => {
