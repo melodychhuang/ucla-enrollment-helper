@@ -297,9 +297,9 @@ function extractClassSection(pageText, classNumber, className) {
   const sections = [];
   const alternatives = [];
 
-  // Parse sections (Lec/Dis/Lab)
-  // Looking for pattern: "Lec 2" followed by "Open\n67 of 160 Left" then "TR" then "3:30pm-4:45pm"
-  const sectionRegex = /(Lec|Dis|Lab)\s+([^\t\n]+)\s+\n(Open|Closed|Waitlist|Enrolled)\n([^\t\n]*)\s+([MTWRF]+)\s+(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
+  // Parse sections (Lec/Dis/Lab) - tab-delimited format
+  // Pattern: \tLec 2\t\nOpen\n67 of 160 Left\t\tTR\t3:30pm-4:45pm\t
+  const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t]+)\t\n(Open|Closed|Waitlist|Enrolled)\n([^\t]*)\t[^\t]*\t([MTWRF]+)\t(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
 
   let sectionMatch;
   while ((sectionMatch = sectionRegex.exec(sectionText)) !== null) {
@@ -334,8 +334,8 @@ function extractClassSection(pageText, classNumber, className) {
 }
 
 function parseSeatStatus(status) {
-  // Parse "Open: 75 of 160 Left" or "Closed: Class Full" or "Waitlist: 5 spots"
-  const openMatch = status.match(/Open:\s*(\d+)\s*of\s*(\d+)/i);
+  // Parse "Open 67 of 160 Left" or "Closed Class Full" or "Waitlist 5 spots"
+  const openMatch = status.match(/Open\s+(\d+)\s+of\s+(\d+)/i);
   if (openMatch) {
     return {
       type: 'open',
@@ -344,7 +344,7 @@ function parseSeatStatus(status) {
     };
   }
 
-  const waitlistMatch = status.match(/Waitlist:\s*(\d+)/i);
+  const waitlistMatch = status.match(/Waitlist\s+(\d+)/i);
   if (waitlistMatch) {
     return {
       type: 'waitlist',
@@ -526,30 +526,67 @@ function checkPlanConflicts(plan) {
 // ===== PLAN GENERATION =====
 function generatePlans(classData) {
   const classes = classData.classes;
+
+  if (classes.length === 0) {
+    return [];
+  }
+
   const allPlans = [];
 
   // For each class, create list of options: [primary, alt1, alt2, ...]
   const classOptions = classes.map(cls => {
+    // Combine all sections into timeSlots
+    const allTimeSlots = [];
+    let combinedStatus = '';
+    let worstSeatInfo = { type: 'open' };
+
+    for (const section of cls.sections) {
+      allTimeSlots.push(...section.timeSlots);
+      combinedStatus += (combinedStatus ? ' / ' : '') + section.status;
+
+      // Track worst seat status
+      if (section.seatInfo.type === 'closed' || worstSeatInfo.type === 'open') {
+        worstSeatInfo = section.seatInfo;
+      }
+    }
+
     const options = [{
       classNumber: cls.number,
       name: cls.name,
-      status: cls.status,
-      isEnrolled: cls.isEnrolled,
-      seatInfo: cls.seatInfo,
-      timeSlots: cls.timeSlots,
+      status: combinedStatus,
+      isEnrolled: combinedStatus.toLowerCase().includes('enrolled'),
+      seatInfo: worstSeatInfo,
+      timeSlots: allTimeSlots,
+      sections: cls.sections,
       isAlternative: false,
       alternativeNumber: null
     }];
 
     // Add alternatives
     cls.alternatives.forEach(alt => {
+      const altTimeSlots = [];
+      let altStatus = '';
+      let altWorstSeatInfo = { type: 'open' };
+
+      if (alt.sections) {
+        for (const section of alt.sections) {
+          altTimeSlots.push(...section.timeSlots);
+          altStatus += (altStatus ? ' / ' : '') + section.status;
+
+          if (section.seatInfo.type === 'closed' || altWorstSeatInfo.type === 'open') {
+            altWorstSeatInfo = section.seatInfo;
+          }
+        }
+      }
+
       options.push({
         classNumber: cls.number,
-        name: alt.name,
-        status: alt.status,
+        name: alt.name || cls.name,
+        status: altStatus,
         isEnrolled: false,
-        seatInfo: alt.seatInfo,
-        timeSlots: alt.timeSlots,
+        seatInfo: altWorstSeatInfo,
+        timeSlots: altTimeSlots,
+        sections: alt.sections || [],
         isAlternative: true,
         alternativeNumber: alt.number
       });
