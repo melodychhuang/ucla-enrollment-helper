@@ -254,41 +254,83 @@ function extractClassData() {
   const classes = [];
   const pageText = document.body.innerText;
 
-  // Extract all class entries (both enrolled and planned)
-  // Look for patterns like "Class 1:", "Class 2:", etc.
-  const classRegex = /Class\s+(\d+):\s*([^\n]+)\s+Status:\s*([^\n]+)\s+Days:\s*([^\n]+)\s+Time:\s*([^\n]+)/g;
+  // Extract all class entries
+  // Pattern: "Class 1: Department\n\nCourse# - Course Name"
+  const classPattern = /Class\s+(\d+):\s*([^\n]+)\n\n(\d+)\s*-\s*([^\n]+)/g;
 
   let match;
-  while ((match = classRegex.exec(pageText)) !== null) {
+  while ((match = classPattern.exec(pageText)) !== null) {
     const classNumber = match[1];
-    const className = match[2].trim();
-    const status = match[3].trim();
-    const days = match[4].trim();
-    const time = match[5].trim();
+    const department = match[2].trim();
+    const courseNumber = match[3].trim();
+    const courseName = match[4].trim();
+    const fullClassName = `${department} ${courseNumber}`;
 
-    const isEnrolled = status.toLowerCase().includes('enrolled');
+    // Extract the section for this specific class
+    const sectionData = extractClassSection(pageText, classNumber, fullClassName);
 
-    // Parse seat availability
-    const seatInfo = parseSeatStatus(status);
+    if (sectionData) {
+      classes.push({
+        number: classNumber,
+        name: fullClassName,
+        department: department,
+        courseNumber: courseNumber,
+        courseName: courseName,
+        sections: sectionData.sections,
+        alternatives: sectionData.alternatives
+      });
+    }
+  }
 
-    // Parse time slots (for lecture-discussion bundles, this might have multiple times)
+  console.log('Extracted classes:', classes);
+  return { classes, timestamp: Date.now() };
+}
+
+function extractClassSection(pageText, classNumber, className) {
+  // Find the section for this class
+  const classStartPattern = new RegExp(`Class\\s+${classNumber}:[\\s\\S]*?(?=Class\\s+\\d+:|$)`, 'i');
+  const classSection = pageText.match(classStartPattern);
+
+  if (!classSection) return null;
+
+  const sectionText = classSection[0];
+  const sections = [];
+  const alternatives = [];
+
+  // Parse sections (Lec/Dis/Lab)
+  // Looking for pattern: "Lec 2" followed by "Open\n67 of 160 Left" then "TR" then "3:30pm-4:45pm"
+  const sectionRegex = /(Lec|Dis|Lab)\s+([^\t\n]+)\s+\n(Open|Closed|Waitlist|Enrolled)\n([^\t\n]*)\s+([MTWRF]+)\s+(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
+
+  let sectionMatch;
+  while ((sectionMatch = sectionRegex.exec(sectionText)) !== null) {
+    const sectionType = sectionMatch[1]; // Lec, Dis, Lab
+    const sectionNum = sectionMatch[2].trim();
+    const status = sectionMatch[3];
+    const statusDetail = sectionMatch[4].trim();
+    const days = sectionMatch[5];
+    const time = sectionMatch[6];
+
+    const seatInfo = parseSeatStatus(status + ' ' + statusDetail);
     const timeSlots = parseTimeSlots(days, time);
 
-    // Extract alternatives
-    const alternatives = extractAlternatives(pageText, classNumber, className);
-
-    classes.push({
-      number: classNumber,
-      name: className,
-      status: status,
-      isEnrolled: isEnrolled,
+    sections.push({
+      type: sectionType,
+      number: sectionNum,
+      status: status + (statusDetail ? ' ' + statusDetail : ''),
       seatInfo: seatInfo,
-      timeSlots: timeSlots,
-      alternatives: alternatives
+      timeSlots: timeSlots
     });
   }
 
-  return { classes, timestamp: Date.now() };
+  // Extract alternatives count
+  const altCountMatch = sectionText.match(/(\d+)\s+Alternates?\s+for\s+Class\s+\d+/i);
+  const altCount = altCountMatch ? parseInt(altCountMatch[1]) : 0;
+
+  console.log(`Class ${classNumber}: Found ${sections.length} sections, ${altCount} alternatives`);
+
+  // For now, we'll need to see the alternative format to parse them
+  // Let's return what we have
+  return { sections, alternatives };
 }
 
 function parseSeatStatus(status) {
