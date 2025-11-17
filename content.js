@@ -1,4 +1,4 @@
-console.log('🔥 UCLA Enrollment Helper v3.9 - Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.10 - Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
@@ -32,7 +32,7 @@ function createUI() {
       position: fixed;
       top: 20px;
       right: 20px;
-      width: 280px;
+      width: 420px;
       max-height: 90vh;
       background: white;
       border-radius: 12px;
@@ -90,6 +90,7 @@ function createUI() {
       font-size: 13px;
       color: #6b7280;
       text-align: center;
+      line-height: 1.4;
     }
 
     .eh-warning {
@@ -100,6 +101,7 @@ function createUI() {
       font-size: 13px;
       color: #92400e;
       margin-bottom: 12px;
+      line-height: 1.4;
     }
 
     .eh-section {
@@ -111,29 +113,34 @@ function createUI() {
     }
 
     .eh-section-title {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
       color: #1f2937;
       margin-bottom: 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .eh-class {
-      font-size: 12px;
+      font-size: 13px;
       padding: 8px;
       margin: 4px 0;
       color: #4b5563;
       background: white;
       border-radius: 6px;
+      line-height: 1.4;
     }
 
     .eh-class-name {
       font-weight: 600;
       color: #1f2937;
       margin-bottom: 4px;
+      font-size: 13px;
     }
 
     .eh-section-info {
-      font-size: 11px;
+      font-size: 13px;
       color: #6b7280;
       margin-top: 4px;
     }
@@ -215,7 +222,7 @@ function extractClasses() {
       }
 
       // Find the class-specific container by looking for IDs with specific patterns
-      // Look for containers with IDs like: enrPanelDst-25488500, classRow_12345, etc.
+      // Look for containers with IDs like: enrPanelDst-25488500, classRow_12345, courseItem, etc.
       let panel = header.parentElement;
       let classContainer = null;
 
@@ -223,35 +230,44 @@ function extractClasses() {
       while (panel && panel !== document.body) {
         const id = panel.id || '';
 
-        // Look for VERY specific class container patterns with hyphens/underscores followed by numbers
+        // Look for VERY specific class container patterns
         // These indicate specific class instances, not general containers
         if (id.match(/enrPanelDst-\d+/) ||
             id.match(/classRow_\d+/) ||
             id.match(/class-\d+/) ||
-            id.match(/plannerClass\d+/)) {
+            id.match(/plannerClass\d+/) ||
+            id.match(/courseItem/) ||
+            id.match(/ctrl\d+_courseItem/)) {
           classContainer = panel;
           console.log(`Class ${classNum} - Found class container:`, id, `(${panel.offsetHeight}px tall)`);
           break;
         }
 
-        // Don't go beyond these major containers - STOP immediately
+        // Don't go beyond these major containers - STOP and use current panel
         if (id === 'pageWrap' ||
             id === 'mainContent' ||
             id === 'studyList' ||
             id.includes('classPlanPanel') ||
             id.includes('MainContent')) {
-          console.log(`Class ${classNum} - Stopped at major container:`, id, '- looking at siblings');
+          console.log(`Class ${classNum} - Stopped at major container:`, id, '- using parent before this');
+          // Use the last valid panel before we hit the major container
+          classContainer = panel.children[0] || panel;
           break;
         }
 
         panel = panel.parentElement;
       }
 
-      // Fallback: if we didn't find a specific container, look at the header's immediate parent or siblings
+      // Fallback: if we didn't find a specific container, find the largest parent that's not too big
       if (!classContainer) {
-        // Try the header's direct parent first
-        classContainer = header.parentElement;
-        console.log(`Class ${classNum} - Using header parent as fallback:`, classContainer?.id || 'no-id');
+        let parent = header.parentElement;
+        let bestContainer = parent;
+        while (parent && parent !== document.body && parent.offsetHeight < 3000) {
+          bestContainer = parent;
+          parent = parent.parentElement;
+        }
+        classContainer = bestContainer;
+        console.log(`Class ${classNum} - Using best container as fallback:`, classContainer?.id || 'no-id', `(${classContainer?.offsetHeight}px tall)`);
       }
 
       console.log(`Class ${classNum} - Using panel:`, classContainer?.id || 'no-id', `(${classContainer?.offsetHeight}px tall)`);
