@@ -177,19 +177,27 @@ function extractClasses() {
   const classNameMap = new Map();
 
   // Class names are in <p> tags with IDs like "crsLabel..."
-  // Find all paragraphs with "Class X:" pattern
+  // Find all paragraphs with "Class X:" OR "Alternate X:" pattern
   const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
   console.log(`Found ${allParagraphs.length} class label paragraphs`);
 
+  let currentClassName = null; // Track the current class for alternatives
+  let currentClassIndex = 0; // Track overall index for ctrl mapping
+
   allParagraphs.forEach((p, index) => {
     const text = p.textContent;
-    const match = text.match(/Class\s+(\d+):\s+(.+)/);
 
-    if (match) {
-      const classNum = match[1]; // "1", "2", etc
+    // Match either "Class X:" or "Alternate X:"
+    const classMatch = text.match(/Class\s+(\d+):\s+(.+)/);
+    const alternateMatch = text.match(/Alternate\s+(\d+):\s+(.+)/);
+
+    if (classMatch || alternateMatch) {
+      const isMainClass = !!classMatch;
+      const match = classMatch || alternateMatch;
+      const itemNum = match[1]; // "1", "2", etc
       const subject = match[2]; // "Statistics", "Mathematics", etc
 
-      console.log(`Processing Class ${classNum}: ${subject}`);
+      console.log(`Processing ${isMainClass ? 'Class' : 'Alternate'} ${itemNum}: ${subject}`);
 
       // Get the next sibling paragraph which should have the course number
       const nextP = p.nextElementSibling;
@@ -206,10 +214,18 @@ function extractClasses() {
           const subjectCode = getSubjectCode(subject);
           const className = `${subjectCode} ${courseNumber}`;
 
-          // Map using indices 0, 2, 4, 6... (they skip even numbers)
-          const idx = (parseInt(classNum) - 1) * 2;
-          classNameMap.set(idx.toString(), className);
-          console.log(`Map: Class ${classNum} (ctrl${idx}) → ${className}`);
+          // If this is a main class, update current class name
+          if (isMainClass) {
+            currentClassName = className;
+          }
+
+          // Map using the current index (increments for each class/alternate)
+          // The pattern is: ctrl0, ctrl2, ctrl4, ctrl6, ctrl8, ctrl10...
+          const idx = currentClassIndex * 2;
+          classNameMap.set(idx.toString(), currentClassName || className);
+          console.log(`Map: ${isMainClass ? 'Class' : 'Alternate'} ${itemNum} (ctrl${idx}) → ${currentClassName || className}`);
+
+          currentClassIndex++;
         } else {
           console.log(`  ❌ Course number pattern didn't match: ${courseText.substring(0, 50)}`);
         }
