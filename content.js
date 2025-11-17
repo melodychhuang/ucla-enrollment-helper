@@ -1,4 +1,4 @@
-console.log('🔥 UCLA Enrollment Helper v3.7 - Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.8 - Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
@@ -214,30 +214,55 @@ function extractClasses() {
         return;
       }
 
-      // Find a LARGE parent container that contains sections and alternates
-      // Look for container with significant height (at least 300px)
-      let panel = header;
-      let largestPanel = header;
-      let maxHeight = 0;
+      // Find the class-specific container by looking for IDs with specific patterns
+      // Stop at containers like: enrPanelDst-XXXXX, classRow_XXXXX, etc.
+      let panel = header.parentElement;
+      let classContainer = null;
 
+      // Walk up the tree but stop at class-specific containers
       while (panel && panel !== document.body) {
-        if (panel.offsetHeight > maxHeight) {
-          maxHeight = panel.offsetHeight;
-          largestPanel = panel;
+        const id = panel.id || '';
+
+        // Look for class-specific container patterns
+        if (id.includes('enrPanelDst') ||
+            id.includes('classRow') ||
+            id.includes('plannerClass') ||
+            (id.includes('class') && id.match(/\d/))) {
+          classContainer = panel;
+          console.log(`Class ${classNum} - Found class container:`, id, `(${panel.offsetHeight}px tall)`);
+          break;
         }
 
-        // Stop if we find a very large container (likely the main class container)
-        if (panel.offsetHeight > 300 && panel.id && panel.id.includes('enr')) {
-          largestPanel = panel;
+        // Don't go beyond these major containers
+        if (id === 'pageWrap' || id === 'mainContent' || id === 'studyList') {
+          console.log(`Class ${classNum} - Stopped at major container:`, id);
           break;
         }
 
         panel = panel.parentElement;
       }
 
-      console.log(`Class ${classNum} - Using panel:`, largestPanel?.id || 'no-id', `(${largestPanel?.offsetHeight}px tall)`);
+      // Fallback: if we didn't find a specific container, use closest parent with an ID
+      if (!classContainer) {
+        panel = header.parentElement;
+        while (panel && panel !== document.body) {
+          if (panel.id && panel.id !== 'pageWrap') {
+            classContainer = panel;
+            console.log(`Class ${classNum} - Using fallback container:`, panel.id);
+            break;
+          }
+          panel = panel.parentElement;
+        }
+      }
 
-      const classData = parseClassPanel(largestPanel, parseInt(classNum));
+      console.log(`Class ${classNum} - Using panel:`, classContainer?.id || 'no-id', `(${classContainer?.offsetHeight}px tall)`);
+
+      if (!classContainer) {
+        console.log(`Class ${classNum} - No suitable container found, skipping`);
+        return;
+      }
+
+      const classData = parseClassPanel(classContainer, parseInt(classNum));
       if (classData) {
         classes.push(classData);
         processedClassNumbers.add(classNum);
