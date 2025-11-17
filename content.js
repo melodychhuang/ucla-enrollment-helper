@@ -652,6 +652,24 @@ function displayResults(data) {
 
   const { enrolledClasses, planClasses } = data;
 
+  // DEBUG: Log what we're about to display
+  console.log('=== DISPLAY DEBUG ===');
+  console.log('Enrolled classes to display:', enrolledClasses.length);
+  enrolledClasses.forEach(cls => {
+    console.log(`  - ${cls.name}: ${cls.sections.length} sections`);
+    cls.sections.forEach(sec => {
+      console.log(`    - ${sec.type} ${sec.sectionNumber}: ${sec.schedule.days.join(',')} ${sec.schedule.startTime}-${sec.schedule.endTime}`);
+    });
+  });
+  console.log('Plan classes to display:', planClasses.length);
+  planClasses.forEach(cls => {
+    console.log(`  - ${cls.name}: ${cls.sections.length} sections`);
+    cls.sections.forEach(sec => {
+      console.log(`    - ${sec.type} ${sec.sectionNumber}: ${sec.schedule.days.join(',')} ${sec.schedule.startTime}-${sec.schedule.endTime} [${sec.status}]`);
+    });
+  });
+  console.log('=== END DISPLAY DEBUG ===');
+
   if (enrolledClasses.length === 0 && planClasses.length === 0) {
     html = '<div class="eh-status">❌ No classes found. Make sure you\'re on the Class Planner page.</div>';
   } else {
