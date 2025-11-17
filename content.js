@@ -112,6 +112,53 @@ function createUI() {
       display: flex;
       justify-content: space-between;
     }
+
+    .eh-class-container {
+      margin-bottom: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid #e5e7eb;
+    }
+
+    .eh-class-container:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .eh-class-name {
+      font-size: 13px;
+      color: #1f2937;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    .eh-alternatives {
+      margin-top: 8px;
+      padding-left: 8px;
+    }
+
+    .eh-alt-title {
+      font-size: 11px;
+      color: #6b7280;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .eh-alt-item {
+      font-size: 10px;
+      color: #4b5563;
+      padding: 4px 0;
+      padding-left: 8px;
+      line-height: 1.4;
+    }
+
+    .eh-no-alt {
+      font-size: 10px;
+      color: #9ca3af;
+      font-style: italic;
+      margin-top: 4px;
+      padding-left: 8px;
+    }
   `;
   
   document.head.appendChild(style);
@@ -147,34 +194,134 @@ function runAnalysis() {
 
 function extractClasses() {
   const classes = [];
-  const allText = document.body.innerText;
-  const classMatches = allText.matchAll(/Class\s+\d+:\s+(.+)/g);
-  
-  for (const match of classMatches) {
-    console.log('Found class:', match[1]);
-    classes.push({ name: match[1], sections: [] });
-  }
-  
+
+  // Find all crsLabel elements (they contain the subject area)
+  const crsLabels = document.querySelectorAll('[id^="crsLabel"]');
+  console.log(`Found ${crsLabels.length} crsLabel elements`);
+
+  crsLabels.forEach((label, index) => {
+    // Extract subject area from "Class 1: Statistics" -> "Statistics"
+    const fullText = label.textContent.trim();
+    const subjectArea = fullText.replace(/^Class\s+\d+:\s*/, '');
+    console.log(`Class ${index + 1} subject area:`, subjectArea);
+
+    // Find the class name (should be in a nearby element after the label)
+    let className = '';
+    let nextElement = label.nextElementSibling;
+
+    // Search through next siblings to find the class name
+    while (nextElement) {
+      const text = nextElement.textContent.trim();
+      // Look for pattern like "20- Introduction to Statistical Programming with R"
+      if (text && /^\d+[-\s]/.test(text) && text.length > 10) {
+        className = text;
+        console.log(`Found class name:`, className);
+        break;
+      }
+      nextElement = nextElement.nextElementSibling;
+    }
+
+    // If we didn't find it in siblings, try looking in the parent's next siblings
+    if (!className) {
+      let parentNext = label.parentElement?.nextElementSibling;
+      while (parentNext && !className) {
+        const text = parentNext.textContent.trim();
+        if (text && /^\d+[-\s]/.test(text) && text.length > 10) {
+          className = text.split('\n')[0].trim();
+          console.log(`Found class name in parent's sibling:`, className);
+          break;
+        }
+        parentNext = parentNext.nextElementSibling;
+      }
+    }
+
+    // Extract alternatives
+    const alternatives = extractAlternatives(label);
+
+    if (className || subjectArea) {
+      const fullClassName = className ? `${subjectArea} - ${className}` : subjectArea;
+      classes.push({
+        name: fullClassName,
+        subjectArea: subjectArea,
+        className: className,
+        alternatives: alternatives
+      });
+    }
+  });
+
   return classes;
+}
+
+function extractAlternatives(crsLabel) {
+  const alternatives = [];
+
+  // Look for alternative sections near this class
+  // Try to find elements with "alt" or "alternative" in their id/class
+  const container = crsLabel.closest('div[id], div[class]') || crsLabel.parentElement;
+
+  if (container) {
+    // Look for select elements or dropdowns
+    const selects = container.querySelectorAll('select');
+    selects.forEach(select => {
+      const options = select.querySelectorAll('option');
+      options.forEach(option => {
+        const text = option.textContent.trim();
+        if (text && text !== 'Select an alternative' && text !== '') {
+          alternatives.push(text);
+        }
+      });
+    });
+
+    // Also look for visible alternative listings
+    const altDivs = container.querySelectorAll('[id*="alt"], [class*="alt"]');
+    altDivs.forEach(div => {
+      const text = div.textContent.trim();
+      if (text && text.length > 5 && !alternatives.includes(text)) {
+        // Only add if it looks like a class description
+        if (/^\d+[-\s]/.test(text) || text.includes('Lec')) {
+          alternatives.push(text);
+        }
+      }
+    });
+  }
+
+  console.log(`Found ${alternatives.length} alternatives`);
+  return alternatives;
 }
 
 function displayResults(classes) {
   let html = '';
-  
+
   if (classes.length === 0) {
     html = '<div class="eh-status">❌ No classes found</div>';
   } else {
     html += `<div class="eh-section">
       <div class="eh-section-title">📊 Detected ${classes.length} Classes</div>`;
-    
-    classes.forEach(cls => {
-      html += `<div class="eh-class"><strong>${cls.name}</strong></div>`;
+
+    classes.forEach((cls, index) => {
+      html += `<div class="eh-class-container">
+        <div class="eh-class-name"><strong>${cls.name}</strong></div>`;
+
+      if (cls.alternatives && cls.alternatives.length > 0) {
+        html += `<div class="eh-alternatives">
+          <div class="eh-alt-title">Alternatives (${cls.alternatives.length}):</div>`;
+
+        cls.alternatives.forEach(alt => {
+          html += `<div class="eh-alt-item">• ${alt}</div>`;
+        });
+
+        html += '</div>';
+      } else {
+        html += `<div class="eh-no-alt">No alternatives found</div>`;
+      }
+
+      html += '</div>';
     });
-    
+
     html += '</div>';
     html += '<div class="eh-status">🔄 Monitoring...</div>';
   }
-  
+
   updateContent(html);
 }
 
