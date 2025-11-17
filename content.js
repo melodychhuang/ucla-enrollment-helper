@@ -181,6 +181,13 @@ function extractClasses() {
   const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
   console.log(`Found ${allParagraphs.length} class label paragraphs`);
 
+  // DEBUG: Log all paragraph texts to see what we're finding
+  console.log('=== ALL PARAGRAPH TEXTS ===');
+  allParagraphs.forEach((p, i) => {
+    console.log(`[${i}] ${p.id}: ${p.textContent.substring(0, 60)}`);
+  });
+  console.log('=== END PARAGRAPH LIST ===');
+
   let currentClassName = null; // Track the current class for alternatives
   let currentClassIndex = 0; // Track overall index for ctrl mapping
 
