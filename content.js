@@ -189,10 +189,14 @@ function extractClasses() {
       const classNum = match[1]; // "1", "2", etc
       const subject = match[2]; // "Statistics", "Mathematics", etc
 
+      console.log(`Processing Class ${classNum}: ${subject}`);
+
       // Get the next sibling paragraph which should have the course number
       const nextP = p.nextElementSibling;
       if (nextP && nextP.tagName === 'P') {
         const courseText = nextP.textContent;
+        console.log(`  Next sibling text: ${courseText.substring(0, 50)}`);
+
         // Pattern: "20 - Introduction to..."
         const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
 
@@ -206,7 +210,11 @@ function extractClasses() {
           const idx = (parseInt(classNum) - 1) * 2;
           classNameMap.set(idx.toString(), className);
           console.log(`Map: Class ${classNum} (ctrl${idx}) → ${className}`);
+        } else {
+          console.log(`  ❌ Course number pattern didn't match: ${courseText.substring(0, 50)}`);
         }
+      } else {
+        console.log(`  ❌ Next sibling not found or not a <p> tag. Next: ${nextP?.tagName}`);
       }
     }
   });
