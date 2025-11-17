@@ -294,15 +294,46 @@ function extractClassSection(pageText, classNumber, className) {
   if (!classSection) return null;
 
   const sectionText = classSection[0];
-  const sections = [];
-  const alternatives = [];
 
-  // Parse sections (Lec/Dis/Lab) - tab-delimited format
+  // Extract main class sections (before alternatives)
+  const altSplitPattern = /\d+\s+Alternates?\s+for\s+Class\s+\d+/i;
+  const altSplitMatch = sectionText.search(altSplitPattern);
+
+  const mainSectionText = altSplitMatch > 0 ? sectionText.substring(0, altSplitMatch) : sectionText;
+  const altSectionText = altSplitMatch > 0 ? sectionText.substring(altSplitMatch) : '';
+
+  // Parse main sections
+  const sections = parseSections(mainSectionText);
+
+  // Parse alternatives
+  const alternatives = [];
+  const altPattern = /Alternate\s+(\d+):[^\n]*\n\n[^\n]+\n\n([^\n]*\n)*?(?=Alternate\s+\d+:|Class\s+\d+:|$)/gi;
+
+  let altMatch;
+  while ((altMatch = altPattern.exec(altSectionText)) !== null) {
+    const altNumber = altMatch[1];
+    const altText = altMatch[0];
+    const altSections = parseSections(altText);
+
+    alternatives.push({
+      number: altNumber,
+      sections: altSections
+    });
+  }
+
+  console.log(`Class ${classNumber}: Found ${sections.length} sections, ${alternatives.length} alternatives`);
+
+  return { sections, alternatives };
+}
+
+function parseSections(text) {
+  const sections = [];
+
   // Pattern: \tLec 2\t\nOpen\n67 of 160 Left\t\tTR\t3:30pm-4:45pm\t
-  const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t]+)\t\n(Open|Closed|Waitlist|Enrolled)\n([^\t]*)\t[^\t]*\t([MTWRF]+)\t(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
+  const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t\n]+)\t\s*\n\s*(Open|Closed|Waitlist|Enrolled)\s*\n\s*([^\t\n]*?)\s*\t+\s*([MTWRF]+)\s+(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
 
   let sectionMatch;
-  while ((sectionMatch = sectionRegex.exec(sectionText)) !== null) {
+  while ((sectionMatch = sectionRegex.exec(text)) !== null) {
     const sectionType = sectionMatch[1]; // Lec, Dis, Lab
     const sectionNum = sectionMatch[2].trim();
     const status = sectionMatch[3];
@@ -322,15 +353,7 @@ function extractClassSection(pageText, classNumber, className) {
     });
   }
 
-  // Extract alternatives count
-  const altCountMatch = sectionText.match(/(\d+)\s+Alternates?\s+for\s+Class\s+\d+/i);
-  const altCount = altCountMatch ? parseInt(altCountMatch[1]) : 0;
-
-  console.log(`Class ${classNumber}: Found ${sections.length} sections, ${altCount} alternatives`);
-
-  // For now, we'll need to see the alternative format to parse them
-  // Let's return what we have
-  return { sections, alternatives };
+  return sections;
 }
 
 function parseSeatStatus(status) {
