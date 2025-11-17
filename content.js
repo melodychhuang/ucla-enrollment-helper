@@ -230,15 +230,32 @@ function extractSectionFromEnrolledRow(row) {
     const text = row.textContent;
     const cells = Array.from(row.querySelectorAll('td'));
 
+    console.log('=== DEBUGGING ROW ===');
+    console.log('Row HTML:', row.outerHTML.substring(0, 500));
+    console.log('Row text:', text.substring(0, 200));
+    console.log('Number of cells:', cells.length);
+
+    // Log each cell's content
+    cells.forEach((cell, i) => {
+      console.log(`Cell ${i}:`, cell.textContent.trim().substring(0, 100));
+    });
+
     // Extract class code (e.g., "STATS 20", "MATH 32B")
     const classCodeMatch = text.match(/([A-Z]+)\s+(\d{1,3}[A-Z]?)\b/);
-    if (!classCodeMatch) return null;
+    if (!classCodeMatch) {
+      console.log('No class code found in row');
+      return null;
+    }
 
     const className = `${classCodeMatch[1]} ${classCodeMatch[2]}`;
+    console.log('Found class:', className);
 
     // Extract section data
     const section = extractSectionData(row);
-    if (!section) return null;
+    if (!section) {
+      console.log('No section data extracted');
+      return null;
+    }
 
     // Mark as enrolled if it has the icon-ok
     if (row.querySelector('.icon-ok')) {
