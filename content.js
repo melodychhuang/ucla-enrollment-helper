@@ -1,4 +1,4 @@
-console.log('🔥 UCLA Enrollment Helper v3.2 - CRASH FIX: Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.3 - DETECTION & BLOCKING FIX: Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
@@ -210,6 +210,29 @@ function toggleMonitoring() {
     btn.classList.remove('eh-btn-stop');
     updateContent('<div class="eh-reminder">⚠️ Make sure all alternative dropdowns are opened</div><div class="eh-status">Monitoring stopped</div>');
   } else {
+    // Check if all alternative dropdowns are opened before starting
+    const allText = document.body.innerText;
+    const alternateMatches = allText.match(/(\d+)\s+Alternates?\s+for\s+Class\s+\d+:/gi);
+
+    if (alternateMatches && alternateMatches.length > 0) {
+      // Count total expected alternates
+      let totalExpectedAlternates = 0;
+      alternateMatches.forEach(match => {
+        const count = parseInt(match.match(/(\d+)/)[1]);
+        totalExpectedAlternates += count;
+      });
+
+      // Count how many "Alternate N:" entries are visible (indicating dropdown is open)
+      const visibleAlternates = (allText.match(/\bAlternate\s+\d+:/gi) || []).length;
+
+      console.log(`Expected ${totalExpectedAlternates} alternates, found ${visibleAlternates} visible`);
+
+      if (visibleAlternates < totalExpectedAlternates) {
+        updateContent(`<div class="eh-reminder">⚠️ Please open ALL alternative dropdowns first!</div><div class="eh-status">❌ Found ${alternateMatches.length} dropdown(s) but only ${visibleAlternates}/${totalExpectedAlternates} alternates are visible. Please click all "Alternates" buttons to expand them before starting the monitor.</div>`);
+        return; // Block monitoring from starting
+      }
+    }
+
     monitoring = true;
     btn.textContent = 'Stop Monitor';
     btn.classList.add('eh-btn-stop');
@@ -263,7 +286,38 @@ function extractClassData() {
   let classNum = 0;
   while ((match = classPattern.exec(allText)) !== null) {
     classNum++;
-    const className = match[2].split('\n')[0].trim();
+
+    // Extract full class name: look for "SUBJECT NUMBER - Title" pattern
+    const classTextLines = match[2].split('\n');
+    let className = '';
+
+    // Try to find subject code and number
+    for (let i = 0; i < Math.min(3, classTextLines.length); i++) {
+      const line = classTextLines[i].trim();
+      if (!line) continue;
+
+      // Look for pattern like "STATS 20" or "Statistics 20" or full "STATS 20 - Title"
+      if (line.match(/^[A-Z\s]+\d+/i) || line.match(/^\d+\s*-/)) {
+        if (className) {
+          className += ' ' + line;
+        } else {
+          className = line;
+        }
+        // If we found a line with " - " it likely has the full title
+        if (line.includes(' - ')) {
+          break;
+        }
+      } else if (className && !className.includes(' - ')) {
+        // First line might be subject, second line might be "NUMBER - Title"
+        className += ' ' + line;
+        break;
+      } else if (!className) {
+        className = line;
+      }
+    }
+
+    // Clean up the class name
+    className = className.replace(/\s+/g, ' ').trim();
     console.log(`Found Class ${classNum}: ${className}`);
 
     const classText = match[0];
@@ -291,8 +345,12 @@ function extractClassData() {
 function parseSections(classText, lookForAlternates = false) {
   const sections = [];
 
-  // Pattern for different section types: Lec, Dis, Lab, Sem, etc.
-  const sectionPattern = /(Lec|Dis|Lab|Sem|Tut|Wor)\s+(\S+)\s+-\s+([^(]+)\(([^)]+)\)/g;
+  // More flexible pattern for different section types
+  // Matches formats like:
+  // "Lec 1 - MW 10:00am-11:50am (Open)"
+  // "Dis 1A MW 8:00am-8:50am (Closed)"
+  // "Lec 1 Online (Enrolled)"
+  const sectionPattern = /(Lec|Dis|Lab|Sem|Tut|Wor|Lecture|Discussion|Laboratory|Seminar|Tutorial|Workshop)\s+(\S+)\s*[-:]?\s*([^(]*?)\s*\(([^)]+)\)/gi;
 
   let match;
   let matchCount = 0;
@@ -304,7 +362,7 @@ function parseSections(classText, lookForAlternates = false) {
     sections.push({
       type: type,
       number: number,
-      timeLocation: timeLocation.trim(),
+      timeLocation: timeLocation.trim() || 'Time TBD',
       status: status.trim(),
       isAlternative: false
     });
@@ -337,21 +395,29 @@ function parseSections(classText, lookForAlternates = false) {
 function findAlternativeSections(text) {
   const alternatives = [];
 
-  // Look for "N Alternates for Class N:" followed by sections
-  // Example: "3 Alternates for Class 1: STATS 20"
-  const altPattern = /\d+\s+Alternates?\s+for\s+Class\s+\d+:[^\n]+\n(.+?)(?=(?:\d+\s+Alternates?\s+for\s+Class|\d+\s+Class\s+\d+:|$))/gis;
+  // Look for individual "Alternate N:" entries (these appear when dropdown is opened)
+  // Pattern: "Alternate 1: [Subject]\n[Number] - [Title]\n[Sections...]"
+  const altEntryPattern = /Alternate\s+\d+:\s*([^\n]+(?:\n[^\n]+)*?)(?=Alternate\s+\d+:|Class\s+\d+:|$)/gis;
 
   let match;
-  while ((match = altPattern.exec(text)) !== null) {
-    console.log('Found alternates section, parsing...');
+  let altCount = 0;
+  while ((match = altEntryPattern.exec(text)) !== null) {
+    altCount++;
+    console.log(`Found alternate entry ${altCount}, parsing...`);
     const altText = match[1];
+    console.log(`Alternate text preview: ${altText.substring(0, 200)}`);
+
     const altSections = parseSections(altText);
-    altSections.forEach(section => {
-      section.isAlternative = true;
-    });
-    alternatives.push(...altSections);
+    if (altSections.length > 0) {
+      altSections.forEach(section => {
+        section.isAlternative = true;
+      });
+      alternatives.push(...altSections);
+      console.log(`Added ${altSections.length} sections from this alternate`);
+    }
   }
 
+  console.log(`findAlternativeSections: Found ${altCount} alternate entries, extracted ${alternatives.length} sections`);
   return alternatives;
 }
 
