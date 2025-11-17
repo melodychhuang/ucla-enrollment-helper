@@ -217,7 +217,14 @@ function extractClassData() {
 
   // Debug: check if "Alternative" appears anywhere in the page
   const altCount = (allText.match(/Alternative/gi) || []).length;
-  console.log(`Total page text length: ${allText.length} chars, contains ${altCount} instances of "Alternative"`);
+  console.log(`DEBUG: Total page text length: ${allText.length} chars, contains ${altCount} instances of "Alternative"`);
+
+  // If alternatives exist, show a sample
+  if (altCount > 0) {
+    const altIndex = allText.indexOf('Alternative');
+    const sample = allText.substring(Math.max(0, altIndex - 100), Math.min(allText.length, altIndex + 300));
+    console.log('DEBUG: Sample text around "Alternative":', sample);
+  }
 
   // Pattern to match class information
   const classPattern = /Class\s+(\d+):\s+(.+?)(?=Class\s+\d+:|$)/gs;
