@@ -244,27 +244,70 @@ function extractSectionFromEnrolledRow(row) {
 
     console.log(`Section row: ${sectionText} | Days: ${daysText} | Time: ${timeText} | Status: ${statusText}`);
 
-    // Find class code by looking at parent/ancestor elements
+    // Find class code by looking at parent/ancestor elements or siblings
     let className = null;
-    let currentElement = row.parentElement;
 
-    // Search up the DOM tree for class code
-    for (let i = 0; i < 5 && currentElement; i++) {
+    // Strategy 1: Look in parent elements
+    let currentElement = row.parentElement;
+    for (let i = 0; i < 10 && currentElement && !className; i++) {
       const parentText = currentElement.textContent;
-      const classMatch = parentText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+[-\u2013\u2014]/); // Match "MATH 32B -" or "E 4 -"
+
+      // Try multiple patterns
+      // Pattern 1: "MATH 32B -" or "E 4 -"
+      let classMatch = parentText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+[-\u2013\u2014]/);
+      if (!classMatch) {
+        // Pattern 2: Just "MATH 32B" or "E 4" followed by common words
+        classMatch = parentText.match(/\b([A-Z]+\s+\d{1,3}[A-Z]?)\s+(?:Lecture|Discussion|Lab|Units|Professor|Instructor)/i);
+      }
+      if (!classMatch) {
+        // Pattern 3: Look for class code at start of line
+        classMatch = parentText.match(/^([A-Z]+\s+\d{1,3}[A-Z]?)\b/m);
+      }
+
       if (classMatch) {
         className = classMatch[1];
+        console.log(`Found class in parent ${i}:`, className);
         break;
       }
       currentElement = currentElement.parentElement;
     }
 
+    // Strategy 2: Look for header row in same table
+    if (!className) {
+      const table = row.closest('table');
+      if (table) {
+        const allText = table.textContent;
+        // Look for class pattern in the table
+        const classMatch = allText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+(?:-|Lecture|Discussion|Units)/i);
+        if (classMatch) {
+          className = classMatch[1];
+          console.log('Found class in table:', className);
+        }
+      }
+    }
+
+    // Strategy 3: Look at previous sibling rows for class header
+    if (!className) {
+      let sibling = row.previousElementSibling;
+      for (let i = 0; i < 5 && sibling && !className; i++) {
+        const siblingText = sibling.textContent;
+        const classMatch = siblingText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+/);
+        if (classMatch) {
+          className = classMatch[1];
+          console.log('Found class in sibling:', className);
+          break;
+        }
+        sibling = sibling.previousElementSibling;
+      }
+    }
+
     if (!className) {
       console.log('Could not find class name for this section');
+      console.log('Row parent chain:', row.parentElement?.tagName, row.parentElement?.parentElement?.tagName);
       return null;
     }
 
-    console.log(`Found class: ${className}`);
+    console.log(`✓ Found class: ${className}`);
 
     // Parse section number and type
     let sectionNumber = '';
