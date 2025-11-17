@@ -675,12 +675,16 @@ function generatePlans(classData) {
 
 function generateCombinations(classOptions, index, current, results) {
   if (index === classOptions.length) {
+    console.log(`Generated plan with ${current.length} classes:`, current.map(c => c.name));
     results.push([...current]);
     return;
   }
 
+  const options = classOptions[index];
+  console.log(`Class ${index}: ${options.length} options, timeSlots in first option:`, options[0]?.timeSlots?.length);
+
   // Try each option for current class
-  for (const option of classOptions[index]) {
+  for (const option of options) {
     current.push(option);
     generateCombinations(classOptions, index + 1, current, results);
     current.pop();
