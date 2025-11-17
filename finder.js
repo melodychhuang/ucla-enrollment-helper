@@ -8,7 +8,7 @@ setTimeout(() => {
     const courses = [];
     document.querySelectorAll('p').forEach(p => {
       const t = p.textContent.trim();
-      if (/^\d+[A-Z]*\s*-\s*.+$/.test(t) && !courses.includes(t)) courses.push(t);
+      if (/^[A-Z0-9]+.*?\s+-\s+.+$/i.test(t) && !courses.includes(t)) courses.push(t);
     });
     
     document.getElementById('classes-list').innerHTML = courses.length ? 
