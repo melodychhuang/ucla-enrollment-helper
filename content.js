@@ -1,4 +1,4 @@
-console.log('🔥 UCLA Enrollment Helper v3.8 - Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.9 - Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
@@ -32,7 +32,7 @@ function createUI() {
       position: fixed;
       top: 20px;
       right: 20px;
-      width: 400px;
+      width: 280px;
       max-height: 90vh;
       background: white;
       border-radius: 12px;
@@ -215,7 +215,7 @@ function extractClasses() {
       }
 
       // Find the class-specific container by looking for IDs with specific patterns
-      // Stop at containers like: enrPanelDst-XXXXX, classRow_XXXXX, etc.
+      // Look for containers with IDs like: enrPanelDst-25488500, classRow_12345, etc.
       let panel = header.parentElement;
       let classContainer = null;
 
@@ -223,36 +223,35 @@ function extractClasses() {
       while (panel && panel !== document.body) {
         const id = panel.id || '';
 
-        // Look for class-specific container patterns
-        if (id.includes('enrPanelDst') ||
-            id.includes('classRow') ||
-            id.includes('plannerClass') ||
-            (id.includes('class') && id.match(/\d/))) {
+        // Look for VERY specific class container patterns with hyphens/underscores followed by numbers
+        // These indicate specific class instances, not general containers
+        if (id.match(/enrPanelDst-\d+/) ||
+            id.match(/classRow_\d+/) ||
+            id.match(/class-\d+/) ||
+            id.match(/plannerClass\d+/)) {
           classContainer = panel;
           console.log(`Class ${classNum} - Found class container:`, id, `(${panel.offsetHeight}px tall)`);
           break;
         }
 
-        // Don't go beyond these major containers
-        if (id === 'pageWrap' || id === 'mainContent' || id === 'studyList') {
-          console.log(`Class ${classNum} - Stopped at major container:`, id);
+        // Don't go beyond these major containers - STOP immediately
+        if (id === 'pageWrap' ||
+            id === 'mainContent' ||
+            id === 'studyList' ||
+            id.includes('classPlanPanel') ||
+            id.includes('MainContent')) {
+          console.log(`Class ${classNum} - Stopped at major container:`, id, '- looking at siblings');
           break;
         }
 
         panel = panel.parentElement;
       }
 
-      // Fallback: if we didn't find a specific container, use closest parent with an ID
+      // Fallback: if we didn't find a specific container, look at the header's immediate parent or siblings
       if (!classContainer) {
-        panel = header.parentElement;
-        while (panel && panel !== document.body) {
-          if (panel.id && panel.id !== 'pageWrap') {
-            classContainer = panel;
-            console.log(`Class ${classNum} - Using fallback container:`, panel.id);
-            break;
-          }
-          panel = panel.parentElement;
-        }
+        // Try the header's direct parent first
+        classContainer = header.parentElement;
+        console.log(`Class ${classNum} - Using header parent as fallback:`, classContainer?.id || 'no-id');
       }
 
       console.log(`Class ${classNum} - Using panel:`, classContainer?.id || 'no-id', `(${classContainer?.offsetHeight}px tall)`);
