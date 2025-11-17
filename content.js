@@ -595,7 +595,7 @@ function displayResults(data) {
     if (planClasses.length > 0) {
       const openPlanClasses = planClasses.map(cls => ({
         ...cls,
-        sections: cls.sections.filter(sec => sec.status === 'Open')
+        sections: cls.sections.filter(sec => sec.status && sec.status.startsWith('Open'))
       })).filter(cls => cls.sections.length > 0);
 
       if (openPlanClasses.length > 0) {
@@ -608,9 +608,13 @@ function displayResults(data) {
 
           cls.sections.forEach(sec => {
             const daysStr = sec.schedule.days.join(', ');
+            // Extract seat count from status like "Open42 of 160 Left"
+            const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+            const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]})` : '';
+
             html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
               ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN</span>
+              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN${seatCount}</span>
             </div>`;
           });
 
