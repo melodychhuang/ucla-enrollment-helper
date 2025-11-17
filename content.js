@@ -271,10 +271,40 @@ function extractSectionFromRow(row) {
     }
 
     if (!className) {
-      // Last resort: use row ID if it contains class info
-      const rowId = row.id || row.closest('table')?.id || '';
-      console.log(`Could not find class name. Row/Table ID: ${rowId}`);
-      return null;
+      // Use row ID to find the class header
+      const rowId = row.id || '';
+      console.log(`Trying to extract from Row ID: ${rowId}`);
+
+      // Extract class index from ID like "...ctrl4_sectionListView..."
+      const classIndexMatch = rowId.match(/ctrl(\d+)_sectionListView/);
+      if (classIndexMatch) {
+        const classIndex = classIndexMatch[1];
+
+        // Find the class header row using the class index
+        const classHeaderId = rowId.replace(/_sectionListView.*/, '');
+        console.log(`Looking for class header with pattern: ${classHeaderId}`);
+
+        // Search for the class title in the document
+        // It should be in a row before this section table
+        const allRows = document.querySelectorAll('tr');
+        for (const r of allRows) {
+          if (r.id && r.id.includes(`ctrl${classIndex}_`) && !r.id.includes('sectionListView')) {
+            // This might be the class header row
+            const text = r.textContent;
+            const match = text.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-\u2013\u2014]/);
+            if (match) {
+              className = match[1];
+              console.log(`Found class from ID search: ${className}`);
+              break;
+            }
+          }
+        }
+      }
+
+      if (!className) {
+        console.log(`Could not find class name. Row/Table ID: ${rowId}`);
+        return null;
+      }
     }
 
     // Parse section number and type
