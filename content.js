@@ -1,8 +1,10 @@
-console.log('🔥 UCLA Enrollment Helper v3.1 - ALTERNATES FIX: Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.2 - CRASH FIX: Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
 let monitorInterval = null;
+let mutationDebounceTimer = null;
+let isAnalyzing = false;
 
 setTimeout(init, 2000);
 
@@ -11,9 +13,23 @@ function init() {
   createUI();
 
   // Monitor for DOM changes to update when dropdowns are opened
-  const observer = new MutationObserver(() => {
-    if (monitoring) {
-      runAnalysis();
+  // Use debouncing to prevent too many updates
+  const observer = new MutationObserver((mutations) => {
+    if (monitoring && !isAnalyzing) {
+      // Ignore changes to our own panel
+      const relevantChange = mutations.some(mutation => {
+        const target = mutation.target;
+        return target.id !== 'enrollment-helper-panel' &&
+               !target.closest('#enrollment-helper-panel');
+      });
+
+      if (relevantChange) {
+        // Debounce: wait 500ms after last change before running analysis
+        clearTimeout(mutationDebounceTimer);
+        mutationDebounceTimer = setTimeout(() => {
+          runAnalysis();
+        }, 500);
+      }
     }
   });
 
@@ -203,10 +219,24 @@ function toggleMonitoring() {
 }
 
 function runAnalysis() {
+  if (isAnalyzing) {
+    console.log('Analysis already in progress, skipping...');
+    return;
+  }
+
+  isAnalyzing = true;
   console.log('=== RUNNING ANALYSIS ===');
-  const classData = extractClassData();
-  console.log('Extracted class data:', classData);
-  displayResults(classData);
+
+  try {
+    const classData = extractClassData();
+    console.log('Extracted class data:', classData);
+    displayResults(classData);
+  } catch (error) {
+    console.error('Error during analysis:', error);
+    updateContent('<div class="eh-status">❌ Error analyzing classes. Check console for details.</div>');
+  } finally {
+    isAnalyzing = false;
+  }
 }
 
 function extractClassData() {
