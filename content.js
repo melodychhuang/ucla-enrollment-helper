@@ -338,8 +338,11 @@ function parseSections(text) {
   const sections = [];
 
   // Pattern: \tLec 2\t\nOpen\n67 of 160 Left\t\tTR\t3:30pm-4:45pm\t
-  // More flexible regex to handle variations
-  const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t]+)\t[^\n]*\n(Open|Closed|Waitlist|Enrolled)\n([^\t]*)\t[^\t]*\t([MTWRF]+)\t(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
+  // Handle variations:
+  // - Times can be "4pm" or "4:45pm" (minutes optional)
+  // - There can be a newline before time: \tTR\t\n9am
+  // - Status can be "Open", "Closed", "Waitlist", or "Enrolled"
+  const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t\n]+)\t[^\n]*\n(Open|Closed|Waitlist|Enrolled)\n?([^\t]*)\t[^\t]*\t([MTWRF]+)\t\n?(\d+(?::\d+)?[ap]m-\d+(?::\d+)?[ap]m)/gi;
 
   let sectionMatch;
   let matchCount = 0;
@@ -352,7 +355,7 @@ function parseSections(text) {
     const days = sectionMatch[5];
     const time = sectionMatch[6];
 
-    console.log(`  Found ${sectionType} ${sectionNum} - ${days} ${time}`);
+    console.log(`  Found ${sectionType} ${sectionNum} - ${days} ${time} (${status})`);
 
     const seatInfo = parseSeatStatus(status + ' ' + statusDetail);
     const timeSlots = parseTimeSlots(days, time);
@@ -449,15 +452,26 @@ function parseDays(daysString) {
 }
 
 function parseTime(timeStr) {
-  // Parse "10:00 AM" to { hour: 10, minute: 0, period: 'AM' }
-  const match = timeStr.match(/(\d+):(\d+)\s*([AP]M)/i);
-  if (match) {
+  // Parse "10:00 AM" or "4pm" to { hour: 10, minute: 0, period: 'AM' }
+  // Handle times with or without minutes
+  const matchWithMinutes = timeStr.match(/(\d+):(\d+)\s*([AP]M)/i);
+  if (matchWithMinutes) {
     return {
-      hour: parseInt(match[1]),
-      minute: parseInt(match[2]),
-      period: match[3].toUpperCase()
+      hour: parseInt(matchWithMinutes[1]),
+      minute: parseInt(matchWithMinutes[2]),
+      period: matchWithMinutes[3].toUpperCase()
     };
   }
+
+  const matchWithoutMinutes = timeStr.match(/(\d+)\s*([AP]M)/i);
+  if (matchWithoutMinutes) {
+    return {
+      hour: parseInt(matchWithoutMinutes[1]),
+      minute: 0,
+      period: matchWithoutMinutes[2].toUpperCase()
+    };
+  }
+
   return null;
 }
 
