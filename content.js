@@ -153,6 +153,24 @@ function extractClasses() {
   const enrolledClasses = []; // From Study List - these are fixed
   const planClasses = []; // From Plan - these have alternatives
 
+  // Build a map of class indices to class names FIRST
+  const classNameMap = new Map();
+  document.querySelectorAll('tr[id*="courseListView_ctrl"]').forEach(row => {
+    if (!row.id.includes('sectionListView')) {
+      const match = row.id.match(/ctrl(\d+)/);
+      if (match) {
+        const idx = match[1];
+        const classMatch = row.textContent.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-–—]/);
+        if (classMatch) {
+          classNameMap.set(idx, classMatch[1]);
+          console.log(`Map: ctrl${idx} → ${classMatch[1]}`);
+        }
+      }
+    }
+  });
+
+  console.log(`Built class map with ${classNameMap.size} entries`);
+
   // Find all table rows with 9 cells (section rows)
   const allSectionRows = Array.from(document.querySelectorAll('tr')).filter(row =>
     row.querySelectorAll('td').length === 9
@@ -165,7 +183,7 @@ function extractClasses() {
   const planMap = new Map();
 
   allSectionRows.forEach(row => {
-    const sectionData = extractSectionFromRow(row);
+    const sectionData = extractSectionFromRow(row, classNameMap);
     if (!sectionData || !sectionData.className) return;
 
     const { className, section } = sectionData;
@@ -205,7 +223,7 @@ function extractClasses() {
   return { enrolledClasses, planClasses };
 }
 
-function extractSectionFromRow(row) {
+function extractSectionFromRow(row, classNameMap) {
   try {
     const cells = Array.from(row.querySelectorAll('td'));
 
@@ -222,89 +240,14 @@ function extractSectionFromRow(row) {
     const locationText = cells[6]?.textContent.trim();
     const unitsText = cells[7]?.textContent.trim();
 
-    // Find class code - look in the containing table for class header
-    let className = null;
-    const table = row.closest('table.coursetable');
-
-    if (table) {
-      // Look for the class title row (usually has class code and name)
-      // It's typically in a row BEFORE the section table
-      const tableParent = table.parentElement?.parentElement;
-      if (tableParent) {
-        // Get the previous row which should have the class title
-        const titleRow = tableParent.previousElementSibling;
-        if (titleRow) {
-          const titleText = titleRow.textContent;
-          // Match patterns like "MATH 32B - Calculus" or "STATS 20 - Introduction"
-          const match = titleText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-\u2013\u2014]/);
-          if (match) {
-            className = match[1];
-          }
-        }
-      }
-    }
+    // Get class name from map using row ID
+    const rowId = row.id || '';
+    const match = rowId.match(/ctrl(\d+)_sectionListView/);
+    let className = match ? classNameMap.get(match[1]) : null;
 
     if (!className) {
-      // Fallback: scan the entire page HTML around this row
-      let container = row;
-      for (let i = 0; i < 8; i++) {
-        container = container.parentElement;
-        if (!container) break;
-
-        // Look for pattern in the container
-        const text = container.textContent;
-        const lines = text.split('\n');
-
-        // Find a line with class code pattern
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (trimmed.match(/^[A-Z]+\s+\d{1,3}[A-Z]?\s+[-\u2013\u2014]/)) {
-            const match = trimmed.match(/^([A-Z]+\s+\d{1,3}[A-Z]?)/);
-            if (match) {
-              className = match[1];
-              break;
-            }
-          }
-        }
-        if (className) break;
-      }
-    }
-
-    if (!className) {
-      // Use row ID to find the class header
-      const rowId = row.id || '';
-      console.log(`Trying to extract from Row ID: ${rowId}`);
-
-      // Extract class index from ID like "...ctrl4_sectionListView..."
-      const classIndexMatch = rowId.match(/ctrl(\d+)_sectionListView/);
-      if (classIndexMatch) {
-        const classIndex = classIndexMatch[1];
-
-        // Find the class header row using the class index
-        const classHeaderId = rowId.replace(/_sectionListView.*/, '');
-        console.log(`Looking for class header with pattern: ${classHeaderId}`);
-
-        // Search for the class title in the document
-        // It should be in a row before this section table
-        const allRows = document.querySelectorAll('tr');
-        for (const r of allRows) {
-          if (r.id && r.id.includes(`ctrl${classIndex}_`) && !r.id.includes('sectionListView')) {
-            // This might be the class header row
-            const text = r.textContent;
-            const match = text.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-\u2013\u2014]/);
-            if (match) {
-              className = match[1];
-              console.log(`Found class from ID search: ${className}`);
-              break;
-            }
-          }
-        }
-      }
-
-      if (!className) {
-        console.log(`Could not find class name. Row/Table ID: ${rowId}`);
-        return null;
-      }
+      console.log(`No class found for row: ${rowId}`);
+      return null;
     }
 
     // Parse section number and type
