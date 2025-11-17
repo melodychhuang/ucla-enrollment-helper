@@ -1,4 +1,4 @@
-console.log('🔥 UCLA Enrollment Helper v3.6 - Loaded 🔥');
+console.log('🔥 UCLA Enrollment Helper v3.7 - Loaded 🔥');
 
 const REFRESH_RATE = 1000;
 let monitoring = false;
@@ -183,6 +183,7 @@ function runAnalysis() {
 
 function extractClasses() {
   const classes = [];
+  const processedClassNumbers = new Set();
 
   // Strategy: Find all elements that contain "Class X:" pattern in their text
   // Then find the parent container for that class
@@ -198,31 +199,55 @@ function extractClasses() {
     }
   });
 
-  console.log(`Found ${classHeaders.length} class headers via text search`);
+  console.log(`Found ${classHeaders.length} class header elements via text search`);
 
-  // For each header, find the parent panel/container
-  classHeaders.forEach((header, index) => {
+  // Deduplicate and find the LARGEST parent container for each unique class
+  classHeaders.forEach((header) => {
     try {
-      // Find the closest parent that contains the full class info
+      // Extract class number to avoid duplicates
+      const classNumMatch = header.textContent.match(/Class\s+(\d+):/);
+      if (!classNumMatch) return;
+
+      const classNum = classNumMatch[1];
+      if (processedClassNumbers.has(classNum)) {
+        console.log(`Skipping duplicate of Class ${classNum}`);
+        return;
+      }
+
+      // Find a LARGE parent container that contains sections and alternates
+      // Look for container with significant height (at least 300px)
       let panel = header;
+      let largestPanel = header;
+      let maxHeight = 0;
+
       while (panel && panel !== document.body) {
-        // Look for a substantial container (likely has an id and good size)
-        if (panel.id || panel.offsetHeight > 100) {
+        if (panel.offsetHeight > maxHeight) {
+          maxHeight = panel.offsetHeight;
+          largestPanel = panel;
+        }
+
+        // Stop if we find a very large container (likely the main class container)
+        if (panel.offsetHeight > 300 && panel.id && panel.id.includes('enr')) {
+          largestPanel = panel;
           break;
         }
+
         panel = panel.parentElement;
       }
 
-      console.log(`Class ${index + 1} header found, parsing panel:`, panel?.id || 'no-id');
-      const classData = parseClassPanel(panel, index + 1);
+      console.log(`Class ${classNum} - Using panel:`, largestPanel?.id || 'no-id', `(${largestPanel?.offsetHeight}px tall)`);
+
+      const classData = parseClassPanel(largestPanel, parseInt(classNum));
       if (classData) {
         classes.push(classData);
+        processedClassNumbers.add(classNum);
       }
     } catch (error) {
-      console.error(`Error parsing class ${index + 1}:`, error);
+      console.error(`Error parsing class:`, error);
     }
   });
 
+  console.log(`Extracted ${classes.length} unique classes`);
   return classes;
 }
 
@@ -240,12 +265,13 @@ function parseClassPanel(panel, classNumber) {
     return null;
   }
 
-  console.log(`Class ${classNumber} text preview:`, headerText.substring(0, 200));
+  console.log(`Class ${classNumber} text preview:`, headerText.substring(0, 300));
 
   // Try to find the subject area and course number + name
   // Format is typically: "Class X: Subject Area\n\nCOURSE_NUM - Course Name"
   let subjectArea = '';
-  let courseName = '';
+  let courseNum = '';
+  let courseTitle = '';
   let fullCourseName = '';
 
   // Find "Class X: Subject Area" line
@@ -255,13 +281,13 @@ function parseClassPanel(panel, classNumber) {
   }
 
   // Find course number and name (e.g., "20 - Introduction to Statistical Programming with R")
-  // Try multiple patterns
-  const courseMatch = headerText.match(/\n([A-Z0-9]+)\s+-\s+(.+?)(?:\n|Final Exam:|Change Section)/i);
+  // Look after the subject area line for pattern: COURSENUM - Course Name
+  const courseMatch = headerText.match(/\n\s*([A-Z0-9]+)\s+-\s+(.+?)(?:\n|$)/i);
   if (courseMatch) {
-    const courseNum = courseMatch[1];
-    const courseTitle = courseMatch[2].trim();
-    courseName = `${courseNum} - ${courseTitle}`;
-    fullCourseName = `${subjectArea} ${courseName}`;
+    courseNum = courseMatch[1].trim();
+    courseTitle = courseMatch[2].trim();
+    // Format: "Subject Area COURSENUM - Course Name"
+    fullCourseName = `${subjectArea} ${courseNum} - ${courseTitle}`;
   } else {
     // Fallback: just use subject area
     fullCourseName = subjectArea;
@@ -272,7 +298,7 @@ function parseClassPanel(panel, classNumber) {
     return null;
   }
 
-  console.log(`Class ${classNumber}: ${fullCourseName}`);
+  console.log(`Class ${classNumber}: Parsed as "${fullCourseName}"`);
 
   // Parse all sections (lectures, discussions, labs)
   const sections = parseSections(panel);
@@ -283,7 +309,8 @@ function parseClassPanel(panel, classNumber) {
   return {
     name: fullCourseName,
     subjectArea,
-    courseName,
+    courseNum,
+    courseTitle,
     sections,
     alternates
   };

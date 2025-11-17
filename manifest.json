@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "UCLA Enrollment Helper",
-  "version": "3.6",
+  "version": "3.7",
   "description": "Real-time enrollment plan optimizer",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": ["https://be.my.ucla.edu/*"],
