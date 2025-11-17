@@ -222,14 +222,36 @@ function runAnalysis() {
   console.log('=== RUNNING ANALYSIS ===');
 
   try {
-    // First, expand all alternative dropdowns to make them visible
-    expandAllAlternatives();
-
     const classData = extractClassData();
     console.log('Extracted class data:', classData);
 
     if (classData.classes.length === 0) {
       updateContent('<div class="eh-status">❌ No classes found in Plan</div>');
+      return;
+    }
+
+    // Check if alternatives are collapsed
+    const hasAlternativesInPlan = classData.classes.some(cls => {
+      const pageText = document.body.innerText;
+      return pageText.includes(`Alternates for Class ${cls.number}`);
+    });
+
+    const hasExtractedAlternatives = classData.classes.some(cls => cls.alternatives.length > 0);
+
+    if (hasAlternativesInPlan && !hasExtractedAlternatives) {
+      updateContent(`
+        <div class="eh-status" style="background: #fef3c7; color: #92400e; padding: 16px; border-radius: 8px;">
+          ⚠️ <strong>Please expand alternatives dropdowns</strong><br><br>
+          Click on "X Alternates for Class Y" to expand them, then click Start Monitor again.
+        </div>
+      `);
+      monitoring = false;
+      const btn = document.getElementById('eh-toggle');
+      if (btn) {
+        btn.textContent = 'Start Monitor';
+        btn.classList.remove('eh-btn-stop');
+      }
+      clearInterval(monitorInterval);
       return;
     }
 
@@ -250,35 +272,6 @@ function runAnalysis() {
     console.error('Analysis error:', error);
     updateContent(`<div class="eh-status">❌ Error: ${error.message}</div>`);
   }
-}
-
-function expandAllAlternatives() {
-  // Find all elements that might be alternative dropdown buttons
-  // Look for elements with text like "3 Alternates for Class"
-  const allText = document.body.innerText;
-  const altMatches = allText.matchAll(/(\d+)\s+Alternates?\s+for\s+Class\s+\d+/gi);
-
-  let expandedCount = 0;
-  for (const match of altMatches) {
-    // Find clickable elements near this text
-    const xpath = `//text()[contains(., '${match[0]}')]/ancestor::*[1]`;
-    const result = document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null);
-    const element = result.singleNodeValue;
-
-    if (element && element.onclick) {
-      element.click();
-      expandedCount++;
-    } else if (element) {
-      // Try to find a clickable parent or child
-      const clickable = element.querySelector('a, button, [onclick]') || element.closest('a, button, [onclick]');
-      if (clickable) {
-        clickable.click();
-        expandedCount++;
-      }
-    }
-  }
-
-  console.log(`Expanded ${expandedCount} alternative dropdowns`);
 }
 
 // ===== DATA EXTRACTION =====
