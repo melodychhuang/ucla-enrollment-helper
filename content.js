@@ -546,6 +546,7 @@ function hasTimeConflict(timeSlot1, timeSlot2) {
 
   // Check for overlap
   if (start1 < end2 && start2 < end1) {
+    console.log(`    Overlap on ${commonDays.join(',')}: ${start1}-${end1} vs ${start2}-${end2}`);
     return true; // Conflict!
   }
 
@@ -558,19 +559,29 @@ function checkPlanConflicts(plan) {
 
   for (const selection of plan) {
     for (const timeSlot of selection.timeSlots) {
-      allTimeSlots.push(timeSlot);
+      allTimeSlots.push({
+        className: selection.name,
+        ...timeSlot
+      });
     }
   }
+
+  console.log('Checking conflicts for plan with time slots:', allTimeSlots);
 
   // Check all pairs
   for (let i = 0; i < allTimeSlots.length; i++) {
     for (let j = i + 1; j < allTimeSlots.length; j++) {
-      if (hasTimeConflict(allTimeSlots[i], allTimeSlots[j])) {
+      const conflict = hasTimeConflict(allTimeSlots[i], allTimeSlots[j]);
+      if (conflict) {
+        console.log(`⚠️ CONFLICT DETECTED: ${allTimeSlots[i].className} vs ${allTimeSlots[j].className}`);
+        console.log(`  Slot 1: ${allTimeSlots[i].days.join(',')} ${allTimeSlots[i].startMinutes}-${allTimeSlots[i].endMinutes} min`);
+        console.log(`  Slot 2: ${allTimeSlots[j].days.join(',')} ${allTimeSlots[j].startMinutes}-${allTimeSlots[j].endMinutes} min`);
         return true; // Has conflict
       }
     }
   }
 
+  console.log('✅ No conflicts found');
   return false; // No conflicts
 }
 
