@@ -38,7 +38,7 @@ function createUI() {
       position: fixed;
       top: 20px;
       right: 20px;
-      width: 420px;
+      width: 320px;
       max-height: 90vh;
       background: white;
       border-radius: 12px;
@@ -315,12 +315,19 @@ function extractClassSection(pageText, classNumber, className) {
 
   // Parse alternatives
   const alternatives = [];
+
+  console.log(`Looking for alternatives in text of length: ${altSectionText.length}`);
+  if (altSectionText.length > 0) {
+    console.log(`First 200 chars of alt section:`, altSectionText.substring(0, 200));
+  }
+
   const altPattern = /Alternate\s+(\d+):[^\n]*\n\n[^\n]+\n\n([^\n]*\n)*?(?=Alternate\s+\d+:|Class\s+\d+:|$)/gi;
 
   let altMatch;
   while ((altMatch = altPattern.exec(altSectionText)) !== null) {
     const altNumber = altMatch[1];
     const altText = altMatch[0];
+    console.log(`Found Alternative ${altNumber}, text length: ${altText.length}`);
     const altSections = parseSections(altText);
 
     alternatives.push({
@@ -807,13 +814,21 @@ function displayResults(classData, plans) {
   // Summary section
   const planA = plans[0];
   const planAStatus = planA.hasConflict ? '⚠️ Plan A has conflicts' : '✅ Plan A feasible';
-  const viablePlans = plans.filter(p => !p.hasConflict && p.plan.every(s => s.seatInfo.type === 'open' || s.seatInfo.type === 'enrolled'));
+  const conflictFreePlans = plans.filter(p => !p.hasConflict);
+  const viablePlans = conflictFreePlans.filter(p => p.plan.every(s => s.seatInfo.type === 'open' || s.seatInfo.type === 'enrolled'));
+
+  let summaryText = '';
+  if (conflictFreePlans.length === 0) {
+    summaryText = '❌ No conflict-free plans available. You may need to drop a class or find more alternatives.';
+  } else {
+    summaryText = `${viablePlans.length} viable plan(s) with no conflicts and all seats open`;
+  }
 
   html += `
     <div class="eh-summary">
       <div class="eh-summary-title">${planAStatus}</div>
       <div class="eh-summary-text">
-        ${viablePlans.length} viable plan(s) with no conflicts and all seats open
+        ${summaryText}
       </div>
     </div>
   `;
