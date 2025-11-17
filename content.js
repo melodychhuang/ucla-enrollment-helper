@@ -1,16 +1,24 @@
-console.log('UCLA Enrollment Helper: Loaded');
+console.log('UCLA Enrollment Helper v3.0: Loaded');
 
-const REFRESH_RATE = 1000;
+// ===== CONFIGURATION =====
+const REFRESH_RATE = 1000; // 1 second
+const MAX_PLANS = 10; // Maximum backup plans to generate
+
+// ===== STATE =====
 let monitoring = false;
 let monitorInterval = null;
+let previousClassData = null;
+let collapsedPlans = new Set(); // Track which plans are collapsed
 
+// ===== INITIALIZATION =====
 setTimeout(init, 2000);
 
 function init() {
-  console.log('Initializing...');
+  console.log('Initializing UCLA Enrollment Helper...');
   createUI();
 }
 
+// ===== UI CREATION =====
 function createUI() {
   const panel = document.createElement('div');
   panel.id = 'enrollment-helper-panel';
@@ -20,17 +28,17 @@ function createUI() {
       <button id="eh-toggle" class="eh-btn-primary">Start Monitor</button>
     </div>
     <div id="eh-content" class="eh-content">
-      <div class="eh-status">Click "Start Monitor" to begin</div>
+      <div class="eh-status">Click "Start Monitor" to analyze your schedule</div>
     </div>
   `;
-  
+
   const style = document.createElement('style');
   style.textContent = `
     #enrollment-helper-panel {
       position: fixed;
       top: 20px;
       right: 20px;
-      width: 380px;
+      width: 420px;
       max-height: 90vh;
       background: white;
       border-radius: 12px;
@@ -39,7 +47,7 @@ function createUI() {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       overflow: hidden;
     }
-    
+
     .eh-header {
       background: linear-gradient(135deg, #2563eb 0%, #7c3aed 100%);
       padding: 16px;
@@ -48,12 +56,12 @@ function createUI() {
       justify-content: space-between;
       align-items: center;
     }
-    
+
     .eh-title {
       font-size: 16px;
       font-weight: 700;
     }
-    
+
     .eh-btn-primary {
       background: white;
       color: #2563eb;
@@ -65,22 +73,22 @@ function createUI() {
       cursor: pointer;
       transition: all 0.2s;
     }
-    
+
     .eh-btn-primary:hover {
       transform: scale(1.05);
     }
-    
+
     .eh-btn-stop {
       background: #ef4444 !important;
       color: white !important;
     }
-    
+
     .eh-content {
       padding: 16px;
       max-height: calc(90vh - 60px);
       overflow-y: auto;
     }
-    
+
     .eh-status {
       padding: 12px;
       background: #f3f4f6;
@@ -89,40 +97,111 @@ function createUI() {
       color: #6b7280;
       text-align: center;
     }
-    
-    .eh-section {
+
+    .eh-plan {
+      margin-bottom: 12px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px solid #e5e7eb;
+      background: white;
+    }
+
+    .eh-plan.plan-success {
+      border-color: #10b981;
+    }
+
+    .eh-plan.plan-warning {
+      border-color: #f59e0b;
+    }
+
+    .eh-plan.plan-error {
+      border-color: #ef4444;
+    }
+
+    .eh-plan-header {
+      padding: 12px;
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .eh-plan.plan-success .eh-plan-header {
+      background: #d1fae5;
+      color: #065f46;
+    }
+
+    .eh-plan.plan-warning .eh-plan-header {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .eh-plan.plan-error .eh-plan-header {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+
+    .eh-plan-body {
+      padding: 12px;
+      border-top: 1px solid #e5e7eb;
+      font-size: 12px;
+      color: #4b5563;
+      display: none;
+    }
+
+    .eh-plan-body.expanded {
+      display: block;
+    }
+
+    .eh-swap {
+      padding: 6px 0;
+      padding-left: 12px;
+      border-left: 2px solid #d1d5db;
+      margin: 4px 0;
+    }
+
+    .eh-toggle-icon {
+      transition: transform 0.2s;
+    }
+
+    .eh-toggle-icon.expanded {
+      transform: rotate(90deg);
+    }
+
+    .eh-summary {
       margin-bottom: 16px;
       padding: 12px;
-      background: #f9fafb;
+      background: #eff6ff;
       border-radius: 8px;
       border-left: 4px solid #2563eb;
     }
-    
-    .eh-section-title {
-      font-size: 12px;
+
+    .eh-summary-title {
       font-weight: 700;
-      color: #1f2937;
+      font-size: 13px;
+      color: #1e40af;
       margin-bottom: 8px;
     }
-    
-    .eh-class {
-      font-size: 11px;
-      padding: 6px 0;
-      color: #4b5563;
-      display: flex;
-      justify-content: space-between;
+
+    .eh-summary-text {
+      font-size: 12px;
+      color: #1e40af;
     }
   `;
-  
+
   document.head.appendChild(style);
   document.body.appendChild(panel);
-  
+
   document.getElementById('eh-toggle').addEventListener('click', toggleMonitoring);
 }
 
+// ===== MONITORING CONTROL =====
 function toggleMonitoring() {
   const btn = document.getElementById('eh-toggle');
-  
+
   if (monitoring) {
     monitoring = false;
     clearInterval(monitorInterval);
@@ -138,43 +217,509 @@ function toggleMonitoring() {
   }
 }
 
+// ===== MAIN ANALYSIS FUNCTION =====
 function runAnalysis() {
   console.log('=== RUNNING ANALYSIS ===');
-  const classes = extractClasses();
-  console.log('Extracted classes:', classes);
-  displayResults(classes);
+
+  try {
+    const classData = extractClassData();
+    console.log('Extracted class data:', classData);
+
+    if (classData.classes.length === 0) {
+      updateContent('<div class="eh-status">❌ No classes found in Plan</div>');
+      return;
+    }
+
+    // Check for seat availability changes and send notifications
+    checkForChanges(classData);
+
+    // Generate all possible plans
+    const plans = generatePlans(classData);
+    console.log(`Generated ${plans.length} plans`);
+
+    // Display results
+    displayResults(classData, plans);
+
+    // Store current data for next comparison
+    previousClassData = classData;
+
+  } catch (error) {
+    console.error('Analysis error:', error);
+    updateContent(`<div class="eh-status">❌ Error: ${error.message}</div>`);
+  }
 }
 
-function extractClasses() {
+// ===== DATA EXTRACTION =====
+function extractClassData() {
   const classes = [];
-  const allText = document.body.innerText;
-  const classMatches = allText.matchAll(/Class\s+\d+:\s+(.+)/g);
-  
-  for (const match of classMatches) {
-    console.log('Found class:', match[1]);
-    classes.push({ name: match[1], sections: [] });
+  const pageText = document.body.innerText;
+
+  // Extract all class entries (both enrolled and planned)
+  // Look for patterns like "Class 1:", "Class 2:", etc.
+  const classRegex = /Class\s+(\d+):\s*([^\n]+)\s+Status:\s*([^\n]+)\s+Days:\s*([^\n]+)\s+Time:\s*([^\n]+)/g;
+
+  let match;
+  while ((match = classRegex.exec(pageText)) !== null) {
+    const classNumber = match[1];
+    const className = match[2].trim();
+    const status = match[3].trim();
+    const days = match[4].trim();
+    const time = match[5].trim();
+
+    const isEnrolled = status.toLowerCase().includes('enrolled');
+
+    // Parse seat availability
+    const seatInfo = parseSeatStatus(status);
+
+    // Parse time slots (for lecture-discussion bundles, this might have multiple times)
+    const timeSlots = parseTimeSlots(days, time);
+
+    // Extract alternatives
+    const alternatives = extractAlternatives(pageText, classNumber, className);
+
+    classes.push({
+      number: classNumber,
+      name: className,
+      status: status,
+      isEnrolled: isEnrolled,
+      seatInfo: seatInfo,
+      timeSlots: timeSlots,
+      alternatives: alternatives
+    });
   }
-  
-  return classes;
+
+  return { classes, timestamp: Date.now() };
 }
 
-function displayResults(classes) {
-  let html = '';
-  
-  if (classes.length === 0) {
-    html = '<div class="eh-status">❌ No classes found</div>';
-  } else {
-    html += `<div class="eh-section">
-      <div class="eh-section-title">📊 Detected ${classes.length} Classes</div>`;
-    
-    classes.forEach(cls => {
-      html += `<div class="eh-class"><strong>${cls.name}</strong></div>`;
-    });
-    
-    html += '</div>';
-    html += '<div class="eh-status">🔄 Monitoring...</div>';
+function parseSeatStatus(status) {
+  // Parse "Open: 75 of 160 Left" or "Closed: Class Full" or "Waitlist: 5 spots"
+  const openMatch = status.match(/Open:\s*(\d+)\s*of\s*(\d+)/i);
+  if (openMatch) {
+    return {
+      type: 'open',
+      available: parseInt(openMatch[1]),
+      total: parseInt(openMatch[2])
+    };
   }
-  
+
+  const waitlistMatch = status.match(/Waitlist:\s*(\d+)/i);
+  if (waitlistMatch) {
+    return {
+      type: 'waitlist',
+      waitlistCount: parseInt(waitlistMatch[1])
+    };
+  }
+
+  if (status.toLowerCase().includes('closed') || status.toLowerCase().includes('full')) {
+    return { type: 'closed' };
+  }
+
+  if (status.toLowerCase().includes('enrolled')) {
+    return { type: 'enrolled' };
+  }
+
+  return { type: 'unknown' };
+}
+
+function parseTimeSlots(days, time) {
+  // Handle cases where a class bundle might have multiple time entries
+  // For now, treat as single time slot
+  // Format: "TR" and "10:00 AM - 11:50 AM"
+
+  const timeSlots = [];
+
+  // Parse time range
+  const timeMatch = time.match(/(\d+:\d+\s*[AP]M)\s*-\s*(\d+:\d+\s*[AP]M)/i);
+  if (timeMatch) {
+    const startTime = parseTime(timeMatch[1]);
+    const endTime = parseTime(timeMatch[2]);
+
+    // Parse days (e.g., "TR" = Tuesday, Thursday; "MWF" = Mon, Wed, Fri)
+    const daysList = parseDays(days);
+
+    timeSlots.push({
+      days: daysList,
+      startTime: startTime,
+      endTime: endTime,
+      startMinutes: timeToMinutes(startTime),
+      endMinutes: timeToMinutes(endTime)
+    });
+  }
+
+  return timeSlots;
+}
+
+function parseDays(daysString) {
+  // Convert "TR" to ["Tuesday", "Thursday"], "MWF" to ["Monday", "Wednesday", "Friday"]
+  const dayMap = {
+    'M': 'Monday',
+    'T': 'Tuesday',
+    'W': 'Wednesday',
+    'R': 'Thursday',
+    'F': 'Friday'
+  };
+
+  const days = [];
+  for (let char of daysString.toUpperCase()) {
+    if (dayMap[char]) {
+      days.push(dayMap[char]);
+    }
+  }
+
+  return days;
+}
+
+function parseTime(timeStr) {
+  // Parse "10:00 AM" to { hour: 10, minute: 0, period: 'AM' }
+  const match = timeStr.match(/(\d+):(\d+)\s*([AP]M)/i);
+  if (match) {
+    return {
+      hour: parseInt(match[1]),
+      minute: parseInt(match[2]),
+      period: match[3].toUpperCase()
+    };
+  }
+  return null;
+}
+
+function timeToMinutes(time) {
+  if (!time) return 0;
+  let hour = time.hour;
+  if (time.period === 'PM' && hour !== 12) hour += 12;
+  if (time.period === 'AM' && hour === 12) hour = 0;
+  return hour * 60 + time.minute;
+}
+
+function extractAlternatives(pageText, classNumber, className) {
+  // Look for alternatives listed after this class
+  // Pattern: "Alternative 1:", "Alternative 2:", etc.
+  const alternatives = [];
+
+  // Find the section for this class
+  const classPattern = new RegExp(`Class\\s+${classNumber}:[\\s\\S]*?(?=Class\\s+\\d+:|$)`, 'i');
+  const classSection = pageText.match(classPattern);
+
+  if (!classSection) return alternatives;
+
+  const altRegex = /Alternative\s+(\d+):\s*([^\n]+)\s+Status:\s*([^\n]+)\s+Days:\s*([^\n]+)\s+Time:\s*([^\n]+)/g;
+
+  let altMatch;
+  while ((altMatch = altRegex.exec(classSection[0])) !== null) {
+    const altNumber = altMatch[1];
+    const altName = altMatch[2].trim();
+    const altStatus = altMatch[3].trim();
+    const altDays = altMatch[4].trim();
+    const altTime = altMatch[5].trim();
+
+    const seatInfo = parseSeatStatus(altStatus);
+    const timeSlots = parseTimeSlots(altDays, altTime);
+
+    alternatives.push({
+      number: altNumber,
+      name: altName,
+      status: altStatus,
+      seatInfo: seatInfo,
+      timeSlots: timeSlots
+    });
+  }
+
+  return alternatives;
+}
+
+// ===== CONFLICT DETECTION =====
+function hasTimeConflict(timeSlot1, timeSlot2) {
+  // Check if two time slots conflict
+  // Conflict = overlapping days AND overlapping times
+
+  // Check for common days
+  const commonDays = timeSlot1.days.filter(day => timeSlot2.days.includes(day));
+  if (commonDays.length === 0) {
+    return false; // No common days = no conflict
+  }
+
+  // Check for time overlap
+  // Overlap if: start1 < end2 AND start2 < end1
+  // BUT: if end1 == start2 exactly, it's back-to-back (OK)
+
+  const start1 = timeSlot1.startMinutes;
+  const end1 = timeSlot1.endMinutes;
+  const start2 = timeSlot2.startMinutes;
+  const end2 = timeSlot2.endMinutes;
+
+  // Back-to-back is OK
+  if (end1 === start2 || end2 === start1) {
+    return false;
+  }
+
+  // Check for overlap
+  if (start1 < end2 && start2 < end1) {
+    return true; // Conflict!
+  }
+
+  return false;
+}
+
+function checkPlanConflicts(plan) {
+  // Check if a plan (array of class selections) has any conflicts
+  const allTimeSlots = [];
+
+  for (const selection of plan) {
+    for (const timeSlot of selection.timeSlots) {
+      allTimeSlots.push(timeSlot);
+    }
+  }
+
+  // Check all pairs
+  for (let i = 0; i < allTimeSlots.length; i++) {
+    for (let j = i + 1; j < allTimeSlots.length; j++) {
+      if (hasTimeConflict(allTimeSlots[i], allTimeSlots[j])) {
+        return true; // Has conflict
+      }
+    }
+  }
+
+  return false; // No conflicts
+}
+
+// ===== PLAN GENERATION =====
+function generatePlans(classData) {
+  const classes = classData.classes;
+  const allPlans = [];
+
+  // For each class, create list of options: [primary, alt1, alt2, ...]
+  const classOptions = classes.map(cls => {
+    const options = [{
+      classNumber: cls.number,
+      name: cls.name,
+      status: cls.status,
+      isEnrolled: cls.isEnrolled,
+      seatInfo: cls.seatInfo,
+      timeSlots: cls.timeSlots,
+      isAlternative: false,
+      alternativeNumber: null
+    }];
+
+    // Add alternatives
+    cls.alternatives.forEach(alt => {
+      options.push({
+        classNumber: cls.number,
+        name: alt.name,
+        status: alt.status,
+        isEnrolled: false,
+        seatInfo: alt.seatInfo,
+        timeSlots: alt.timeSlots,
+        isAlternative: true,
+        alternativeNumber: alt.number
+      });
+    });
+
+    return options;
+  });
+
+  // Generate all combinations
+  generateCombinations(classOptions, 0, [], allPlans);
+
+  // Score and sort plans
+  const scoredPlans = allPlans.map(plan => ({
+    plan: plan,
+    hasConflict: checkPlanConflicts(plan),
+    score: scorePlan(plan)
+  }));
+
+  // Sort by score (higher is better)
+  scoredPlans.sort((a, b) => b.score - a.score);
+
+  return scoredPlans.slice(0, MAX_PLANS);
+}
+
+function generateCombinations(classOptions, index, current, results) {
+  if (index === classOptions.length) {
+    results.push([...current]);
+    return;
+  }
+
+  // Try each option for current class
+  for (const option of classOptions[index]) {
+    current.push(option);
+    generateCombinations(classOptions, index + 1, current, results);
+    current.pop();
+  }
+}
+
+function scorePlan(plan) {
+  let score = 1000; // Base score
+
+  // Check conflicts
+  if (checkPlanConflicts(plan)) {
+    score -= 10000; // Huge penalty for conflicts
+  }
+
+  // Prioritize open classes
+  for (const selection of plan) {
+    if (selection.seatInfo.type === 'open') {
+      score += 100;
+    } else if (selection.seatInfo.type === 'waitlist') {
+      score += 10;
+    } else if (selection.seatInfo.type === 'closed') {
+      score -= 50;
+    } else if (selection.seatInfo.type === 'enrolled') {
+      score += 200; // Prefer keeping enrolled classes
+    }
+  }
+
+  // Penalize changing enrolled classes
+  for (const selection of plan) {
+    if (selection.isAlternative) {
+      // Check if the original was enrolled
+      const originalEnrolled = plan.some(s =>
+        s.classNumber === selection.classNumber &&
+        s.isEnrolled &&
+        !s.isAlternative
+      );
+      if (originalEnrolled) {
+        score -= 500; // Big penalty for changing enrolled class
+      }
+    }
+  }
+
+  return score;
+}
+
+// ===== CHANGE DETECTION & NOTIFICATIONS =====
+function checkForChanges(currentData) {
+  if (!previousClassData) return;
+
+  // Check if any closed class opened up
+  for (const currentClass of currentData.classes) {
+    const prevClass = previousClassData.classes.find(c => c.number === currentClass.number);
+
+    if (prevClass &&
+        prevClass.seatInfo.type === 'closed' &&
+        currentClass.seatInfo.type === 'open') {
+
+      sendNotification(
+        `${currentClass.name} is now OPEN!`,
+        `Class ${currentClass.number} has seats available. Enroll now!`
+      );
+    }
+
+    // Check alternatives too
+    for (const currentAlt of currentClass.alternatives) {
+      const prevAlt = prevClass?.alternatives.find(a => a.number === currentAlt.number);
+
+      if (prevAlt &&
+          prevAlt.seatInfo.type === 'closed' &&
+          currentAlt.seatInfo.type === 'open') {
+
+        sendNotification(
+          `Alternative opened for ${currentClass.name}!`,
+          `Alternative ${currentAlt.number} (${currentAlt.name}) is now open!`
+        );
+      }
+    }
+  }
+}
+
+function sendNotification(title, message) {
+  if (Notification.permission === 'granted') {
+    new Notification(title, {
+      body: message,
+      icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y="75" font-size="75">⚡</text></svg>'
+    });
+  } else if (Notification.permission !== 'denied') {
+    Notification.requestPermission().then(permission => {
+      if (permission === 'granted') {
+        new Notification(title, { body: message });
+      }
+    });
+  }
+}
+
+// ===== UI DISPLAY =====
+function displayResults(classData, plans) {
+  let html = '';
+
+  // Summary section
+  const planA = plans[0];
+  const planAStatus = planA.hasConflict ? '⚠️ Plan A has conflicts' : '✅ Plan A feasible';
+  const viablePlans = plans.filter(p => !p.hasConflict && p.plan.every(s => s.seatInfo.type === 'open' || s.seatInfo.type === 'enrolled'));
+
+  html += `
+    <div class="eh-summary">
+      <div class="eh-summary-title">${planAStatus}</div>
+      <div class="eh-summary-text">
+        ${viablePlans.length} viable plan(s) with no conflicts and all seats open
+      </div>
+    </div>
+  `;
+
+  // Display plans
+  plans.forEach((scoredPlan, index) => {
+    const planLetter = String.fromCharCode(65 + index); // A, B, C, ...
+    const { plan, hasConflict, score } = scoredPlan;
+
+    // Determine plan type
+    let planClass = 'plan-success';
+    let statusIcon = '✅';
+    let statusText = 'No conflicts';
+
+    if (hasConflict) {
+      planClass = 'plan-error';
+      statusIcon = '❌';
+      statusText = 'Has conflicts';
+    } else {
+      // Check seat availability
+      const closedCount = plan.filter(s => s.seatInfo.type === 'closed').length;
+      const waitlistCount = plan.filter(s => s.seatInfo.type === 'waitlist').length;
+
+      if (closedCount > 0) {
+        planClass = 'plan-error';
+        statusIcon = '🚫';
+        statusText = `${closedCount} closed`;
+      } else if (waitlistCount > 0) {
+        planClass = 'plan-warning';
+        statusIcon = '⏳';
+        statusText = `${waitlistCount} waitlist`;
+      } else {
+        statusIcon = '🚀';
+        statusText = 'All open - ENROLL NOW!';
+      }
+    }
+
+    // Find swaps from Plan A
+    const swaps = [];
+    plan.forEach((selection, i) => {
+      if (selection.isAlternative) {
+        const original = plans[0].plan[i];
+        swaps.push({
+          from: original.name,
+          to: selection.name,
+          status: selection.seatInfo.type
+        });
+      }
+    });
+
+    const isExpanded = !collapsedPlans.has(`plan-${index}`);
+
+    html += `
+      <div class="eh-plan ${planClass}">
+        <div class="eh-plan-header" onclick="togglePlan(${index})">
+          <div>
+            <span class="eh-toggle-icon ${isExpanded ? 'expanded' : ''}">▶</span>
+            <strong>Plan ${planLetter}:</strong> ${statusIcon} ${statusText}
+          </div>
+        </div>
+        <div class="eh-plan-body ${isExpanded ? 'expanded' : ''}">
+          ${swaps.length === 0 ? '<div>No changes from Plan A</div>' : swaps.map(swap => `
+            <div class="eh-swap">
+              ${swap.from} → ${swap.to} ${swap.status === 'open' ? '✓' : swap.status === 'waitlist' ? '⏳' : '🚫'}
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  });
+
   updateContent(html);
 }
 
@@ -182,3 +727,20 @@ function updateContent(html) {
   const content = document.getElementById('eh-content');
   if (content) content.innerHTML = html;
 }
+
+// Make togglePlan available globally
+window.togglePlan = function(index) {
+  const key = `plan-${index}`;
+  if (collapsedPlans.has(key)) {
+    collapsedPlans.delete(key);
+  } else {
+    collapsedPlans.add(key);
+  }
+
+  // Re-run display without re-analyzing
+  if (previousClassData && monitoring) {
+    const classData = previousClassData;
+    const plans = generatePlans(classData);
+    displayResults(classData, plans);
+  }
+};
