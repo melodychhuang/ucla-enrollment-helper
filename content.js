@@ -406,26 +406,28 @@ function parseSeatStatus(status) {
 function parseTimeSlots(days, time) {
   // Handle cases where a class bundle might have multiple time entries
   // For now, treat as single time slot
-  // Format: "TR" and "10:00 AM - 11:50 AM"
+  // Format: "TR" and "10:00 AM - 11:50 AM" or "9am-9:50am"
 
   const timeSlots = [];
 
-  // Parse time range
-  const timeMatch = time.match(/(\d+:\d+\s*[AP]M)\s*-\s*(\d+:\d+\s*[AP]M)/i);
+  // Parse time range - handle both "3:30pm-4:45pm" and "9am-9:50am" formats
+  const timeMatch = time.match(/(\d+(?::\d+)?\s*[AP]M)\s*-\s*(\d+(?::\d+)?\s*[AP]M)/i);
   if (timeMatch) {
     const startTime = parseTime(timeMatch[1]);
     const endTime = parseTime(timeMatch[2]);
 
-    // Parse days (e.g., "TR" = Tuesday, Thursday; "MWF" = Mon, Wed, Fri)
-    const daysList = parseDays(days);
+    if (startTime && endTime) {
+      // Parse days (e.g., "TR" = Tuesday, Thursday; "MWF" = Mon, Wed, Fri)
+      const daysList = parseDays(days);
 
-    timeSlots.push({
-      days: daysList,
-      startTime: startTime,
-      endTime: endTime,
-      startMinutes: timeToMinutes(startTime),
-      endMinutes: timeToMinutes(endTime)
-    });
+      timeSlots.push({
+        days: daysList,
+        startTime: startTime,
+        endTime: endTime,
+        startMinutes: timeToMinutes(startTime),
+        endMinutes: timeToMinutes(endTime)
+      });
+    }
   }
 
   return timeSlots;
