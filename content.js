@@ -146,86 +146,66 @@ function runAnalysis() {
 }
 
 function extractClasses() {
-  const classes = [];
+  // Extract TWO separate lists:
+  // 1. Study List (enrolled - fixed constraints)
+  // 2. Plan (available sections - options to choose from)
 
-  // Look for the Study List section specifically (has enrollment status with checkmarks)
-  // Try multiple strategies to find enrolled sections
+  const enrolledClasses = []; // From Study List - these are fixed
+  const planClasses = []; // From Plan - these have alternatives
 
-  // Strategy 1: Find rows with enrollment status icon (icon-ok)
-  const enrolledRows = document.querySelectorAll('tr:has(.icon-ok)');
-  console.log(`Found ${enrolledRows.length} enrolled section rows`);
+  // Find all table rows with 9 cells (section rows)
+  const allSectionRows = Array.from(document.querySelectorAll('tr')).filter(row =>
+    row.querySelectorAll('td').length === 9
+  );
 
-  if (enrolledRows.length > 0) {
-    // Group sections by class
-    const classSections = new Map();
+  console.log(`Found ${allSectionRows.length} total section rows`);
 
-    enrolledRows.forEach(row => {
-      const sectionData = extractSectionFromEnrolledRow(row);
-      if (sectionData && sectionData.className) {
-        if (!classSections.has(sectionData.className)) {
-          classSections.set(sectionData.className, []);
-        }
-        classSections.get(sectionData.className).push(sectionData.section);
+  // Group sections by class and type (enrolled vs plan)
+  const enrolledMap = new Map();
+  const planMap = new Map();
+
+  allSectionRows.forEach(row => {
+    const sectionData = extractSectionFromRow(row);
+    if (!sectionData || !sectionData.className) return;
+
+    const { className, section } = sectionData;
+
+    // Check if this is enrolled (has icon-ok) or plan (no icon-ok)
+    const isEnrolled = row.querySelector('.icon-ok') !== null;
+
+    if (isEnrolled) {
+      // Add to Study List (enrolled)
+      if (!enrolledMap.has(className)) {
+        enrolledMap.set(className, []);
       }
-    });
-
-    // Convert map to array of classes
-    classSections.forEach((sections, className) => {
-      console.log(`Class: ${className}, Sections: ${sections.length}`);
-      classes.push({
-        name: className,
-        sections: sections
-      });
-    });
-  }
-
-  // Strategy 2: Look for study list container
-  if (classes.length === 0) {
-    const studyListContainer = document.querySelector('[ng-controller*="StudyList"], #study-list, .study-list');
-    if (studyListContainer) {
-      console.log('Found study list container');
-      const classRows = studyListContainer.querySelectorAll('tr[data-ng-repeat], .class-row, tbody > tr');
-
-      classRows.forEach((row, index) => {
-        const classData = extractClassData(row);
-        if (classData && classData.sections.length > 0) {
-          console.log(`Found class ${index + 1}:`, classData);
-          classes.push(classData);
-        }
-      });
+      enrolledMap.get(className).push(section);
+      console.log(`✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
+    } else {
+      // Add to Plan (available alternatives)
+      if (!planMap.has(className)) {
+        planMap.set(className, []);
+      }
+      planMap.get(className).push(section);
+      console.log(`○ PLAN: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
     }
-  }
+  });
 
-  // Strategy 3: Find any table rows with class codes (e.g., "STATS 20", "MATH 32B")
-  if (classes.length === 0) {
-    console.log('Trying strategy 3: Find rows with class codes');
-    const allRows = document.querySelectorAll('tr');
+  // Convert maps to arrays
+  enrolledMap.forEach((sections, className) => {
+    enrolledClasses.push({ name: className, sections, type: 'enrolled' });
+  });
 
-    allRows.forEach(row => {
-      const text = row.textContent;
-      // Match common UCLA class patterns: DEPT ###A-Z
-      const classCodeMatch = text.match(/([A-Z]+)\s+(\d{1,3}[A-Z]?)\b/);
+  planMap.forEach((sections, className) => {
+    planClasses.push({ name: className, sections, type: 'plan' });
+  });
 
-      if (classCodeMatch && text.includes('Enrolled')) {
-        const section = extractSectionFromEnrolledRow(row);
-        if (section && section.className) {
-          // Check if we already have this class
-          let existingClass = classes.find(c => c.name === section.className);
-          if (!existingClass) {
-            existingClass = { name: section.className, sections: [] };
-            classes.push(existingClass);
-          }
-          existingClass.sections.push(section.section);
-        }
-      }
-    });
-  }
+  console.log(`Study List: ${enrolledClasses.length} classes`);
+  console.log(`Plan: ${planClasses.length} classes`);
 
-  console.log(`Total classes extracted: ${classes.length}`);
-  return classes;
+  return { enrolledClasses, planClasses };
 }
 
-function extractSectionFromEnrolledRow(row) {
+function extractSectionFromRow(row) {
   try {
     const cells = Array.from(row.querySelectorAll('td'));
 
@@ -236,78 +216,66 @@ function extractSectionFromEnrolledRow(row) {
 
     // Extract data from cells
     const sectionText = cells[1]?.textContent.trim(); // "Lec 1", "Dis 1D"
-    const statusText = cells[2]?.textContent.trim(); // "Enrolled"
+    const statusText = cells[2]?.textContent.trim(); // "Enrolled", "Open", "Closed", "Waitlist"
     const daysText = cells[4]?.textContent.trim(); // "MW", "MWF", "R"
     const timeText = cells[5]?.textContent.trim(); // "11am-12:15pm"
     const locationText = cells[6]?.textContent.trim();
     const unitsText = cells[7]?.textContent.trim();
 
-    console.log(`Section row: ${sectionText} | Days: ${daysText} | Time: ${timeText} | Status: ${statusText}`);
-
-    // Find class code by looking at parent/ancestor elements or siblings
+    // Find class code - look in the containing table for class header
     let className = null;
+    const table = row.closest('table.coursetable');
 
-    // Strategy 1: Look in parent elements
-    let currentElement = row.parentElement;
-    for (let i = 0; i < 10 && currentElement && !className; i++) {
-      const parentText = currentElement.textContent;
-
-      // Try multiple patterns
-      // Pattern 1: "MATH 32B -" or "E 4 -"
-      let classMatch = parentText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+[-\u2013\u2014]/);
-      if (!classMatch) {
-        // Pattern 2: Just "MATH 32B" or "E 4" followed by common words
-        classMatch = parentText.match(/\b([A-Z]+\s+\d{1,3}[A-Z]?)\s+(?:Lecture|Discussion|Lab|Units|Professor|Instructor)/i);
-      }
-      if (!classMatch) {
-        // Pattern 3: Look for class code at start of line
-        classMatch = parentText.match(/^([A-Z]+\s+\d{1,3}[A-Z]?)\b/m);
-      }
-
-      if (classMatch) {
-        className = classMatch[1];
-        console.log(`Found class in parent ${i}:`, className);
-        break;
-      }
-      currentElement = currentElement.parentElement;
-    }
-
-    // Strategy 2: Look for header row in same table
-    if (!className) {
-      const table = row.closest('table');
-      if (table) {
-        const allText = table.textContent;
-        // Look for class pattern in the table
-        const classMatch = allText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+(?:-|Lecture|Discussion|Units)/i);
-        if (classMatch) {
-          className = classMatch[1];
-          console.log('Found class in table:', className);
+    if (table) {
+      // Look for the class title row (usually has class code and name)
+      // It's typically in a row BEFORE the section table
+      const tableParent = table.parentElement?.parentElement;
+      if (tableParent) {
+        // Get the previous row which should have the class title
+        const titleRow = tableParent.previousElementSibling;
+        if (titleRow) {
+          const titleText = titleRow.textContent;
+          // Match patterns like "MATH 32B - Calculus" or "STATS 20 - Introduction"
+          const match = titleText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-\u2013\u2014]/);
+          if (match) {
+            className = match[1];
+          }
         }
       }
     }
 
-    // Strategy 3: Look at previous sibling rows for class header
     if (!className) {
-      let sibling = row.previousElementSibling;
-      for (let i = 0; i < 5 && sibling && !className; i++) {
-        const siblingText = sibling.textContent;
-        const classMatch = siblingText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+/);
-        if (classMatch) {
-          className = classMatch[1];
-          console.log('Found class in sibling:', className);
-          break;
+      // Fallback: scan the entire page HTML around this row
+      let container = row;
+      for (let i = 0; i < 8; i++) {
+        container = container.parentElement;
+        if (!container) break;
+
+        // Look for pattern in the container
+        const text = container.textContent;
+        const lines = text.split('\n');
+
+        // Find a line with class code pattern
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (trimmed.match(/^[A-Z]+\s+\d{1,3}[A-Z]?\s+[-\u2013\u2014]/)) {
+            const match = trimmed.match(/^([A-Z]+\s+\d{1,3}[A-Z]?)/);
+            if (match) {
+              className = match[1];
+              break;
+            }
+          }
         }
-        sibling = sibling.previousElementSibling;
+        if (className) break;
       }
     }
 
     if (!className) {
-      console.log('Could not find class name for this section');
-      console.log('Row parent chain:', row.parentElement?.tagName, row.parentElement?.parentElement?.tagName);
+      // Last resort: use row ID if it contains class info
+      const rowId = row.id || row.closest('table')?.id || '';
+      console.log(`Could not find class name. Row/Table ID: ${rowId}`);
       return null;
     }
-
-    console.log(`✓ Found class: ${className}`);
 
     // Parse section number and type
     let sectionNumber = '';
@@ -569,46 +537,28 @@ function filterOpenSections(classes) {
   })).filter(cls => cls.sections.length > 0); // Remove classes with no valid sections
 }
 
-function displayResults(classes) {
+function displayResults(data) {
   let html = '';
 
-  if (classes.length === 0) {
-    html = '<div class="eh-status">❌ No classes found. Make sure you\'re on the Class Planner page with classes in your study list.</div>';
+  const { enrolledClasses, planClasses } = data;
+
+  if (enrolledClasses.length === 0 && planClasses.length === 0) {
+    html = '<div class="eh-status">❌ No classes found. Make sure you\'re on the Class Planner page.</div>';
   } else {
-    // First, show all detected classes with their sections
-    html += `<div class="eh-section">
-      <div class="eh-section-title">📚 Study List (${classes.length} classes)</div>`;
-
-    classes.forEach(cls => {
-      html += `<div class="eh-class">
-        <strong>${cls.name}</strong>
-        <span style="color: #6b7280;">${cls.sections.length} sections</span>
-      </div>`;
-    });
-    html += '</div>';
-
-    // Filter to only open sections
-    const openClasses = filterOpenSections(classes);
-
-    if (openClasses.length === 0) {
-      html += '<div class="eh-status" style="background: #fee2e2; color: #991b1b;">⚠️ No enrolled or open sections found</div>';
-    } else {
-      // Show enrolled/open sections
+    // Show enrolled classes (Study List - FIXED)
+    if (enrolledClasses.length > 0) {
       html += `<div class="eh-section" style="border-left-color: #10b981;">
-        <div class="eh-section-title">✅ Your Sections</div>`;
+        <div class="eh-section-title">✅ Enrolled (Study List) - ${enrolledClasses.length} classes</div>`;
 
-      openClasses.forEach(cls => {
+      enrolledClasses.forEach(cls => {
         html += `<div style="margin-bottom: 8px;">
           <strong style="font-size: 11px;">${cls.name}</strong>`;
 
         cls.sections.forEach(sec => {
           const daysStr = sec.schedule.days.join(', ');
-          const statusBadge = sec.status === 'Enrolled'
-            ? '<span style="background: #10b981; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">ENROLLED</span>'
-            : '<span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN</span>';
-
           html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
-            ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime} ${statusBadge}
+            ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
+            <span style="background: #10b981; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">ENROLLED</span>
           </div>`;
         });
 
@@ -616,46 +566,77 @@ function displayResults(classes) {
       });
 
       html += '</div>';
+    }
 
-      // Find valid combinations
-      const validCombos = findValidCombinations(openClasses);
+    // Show plan classes with open sections
+    if (planClasses.length > 0) {
+      const openPlanClasses = planClasses.map(cls => ({
+        ...cls,
+        sections: cls.sections.filter(sec => sec.status === 'Open')
+      })).filter(cls => cls.sections.length > 0);
 
-      if (validCombos.length === 0) {
-        html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free combinations found with current open sections</div>';
-      } else {
-        // Show valid enrollment combinations
-        html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
-          <div class="eh-section-title">🎯 Valid Enrollment Options (${validCombos.length})</div>
-          <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-            These combinations have no time conflicts:
-          </div>`;
+      if (openPlanClasses.length > 0) {
+        html += `<div class="eh-section" style="border-left-color: #3b82f6;">
+          <div class="eh-section-title">📋 Plan (Open Sections) - ${openPlanClasses.length} classes</div>`;
 
-        // Limit display to first 10 combinations to avoid clutter
-        const displayLimit = Math.min(validCombos.length, 10);
+        openPlanClasses.forEach(cls => {
+          html += `<div style="margin-bottom: 8px;">
+            <strong style="font-size: 11px;">${cls.name}</strong>`;
 
-        for (let i = 0; i < displayLimit; i++) {
-          const combo = validCombos[i];
-          html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
-            <div style="font-weight: 600; font-size: 11px; margin-bottom: 4px; color: #8b5cf6;">Option ${i + 1}:</div>`;
-
-          combo.forEach(item => {
-            const sec = item.section;
-            const daysStr = sec.schedule.days.join(',');
-            html += `<div style="font-size: 10px; color: #374151; padding: 2px 0;">
-              • ${item.className} - ${sec.type} ${sec.sectionNumber} (${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime})
+          cls.sections.forEach(sec => {
+            const daysStr = sec.schedule.days.join(', ');
+            html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
+              ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
+              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN</span>
             </div>`;
           });
 
           html += '</div>';
-        }
-
-        if (validCombos.length > displayLimit) {
-          html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
-            + ${validCombos.length - displayLimit} more combinations available
-          </div>`;
-        }
+        });
 
         html += '</div>';
+
+        // Find valid combinations from Plan that don't conflict with enrolled OR each other
+        const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
+        const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
+
+        if (validCombos.length === 0) {
+          html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
+        } else {
+          // Show valid enrollment combinations
+          html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
+            <div class="eh-section-title">🎯 Valid Plan Enrollment Options (${validCombos.length})</div>
+            <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
+              These Plan sections don't conflict with your enrolled classes or each other:
+            </div>`;
+
+          // Limit display to first 10 combinations
+          const displayLimit = Math.min(validCombos.length, 10);
+
+          for (let i = 0; i < displayLimit; i++) {
+            const combo = validCombos[i];
+            html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
+              <div style="font-weight: 600; font-size: 11px; margin-bottom: 4px; color: #8b5cf6;">Option ${i + 1}:</div>`;
+
+            combo.forEach(item => {
+              const sec = item.section;
+              const daysStr = sec.schedule.days.join(',');
+              html += `<div style="font-size: 10px; color: #374151; padding: 2px 0;">
+                • ${item.className} - ${sec.type} ${sec.sectionNumber} (${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime})
+              </div>`;
+            });
+
+            html += '</div>';
+          }
+
+          if (validCombos.length > displayLimit) {
+            html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
+              + ${validCombos.length - displayLimit} more combinations available
+            </div>`;
+          }
+
+          html += '</div>';
+        }
       }
     }
 
@@ -663,6 +644,60 @@ function displayResults(classes) {
   }
 
   updateContent(html);
+}
+
+function findValidPlanCombinations(planClasses, enrolledSections) {
+  // Find combinations of Plan sections that:
+  // 1. Don't conflict with enrolled sections
+  // 2. Don't conflict with each other
+
+  const validCombinations = [];
+
+  function generateCombinations(classIndex, currentCombination) {
+    if (classIndex === planClasses.length) {
+      // Check if this combination is valid
+      const planSections = currentCombination.map(item => item.section);
+
+      // Check conflicts with enrolled sections
+      for (const planSec of planSections) {
+        for (const enrolledSec of enrolledSections) {
+          if (hasTimeConflict(planSec, enrolledSec)) {
+            return; // Invalid - conflicts with enrolled
+          }
+        }
+      }
+
+      // Check conflicts within plan sections
+      for (let i = 0; i < planSections.length; i++) {
+        for (let j = i + 1; j < planSections.length; j++) {
+          if (hasTimeConflict(planSections[i], planSections[j])) {
+            return; // Invalid - plan sections conflict with each other
+          }
+        }
+      }
+
+      // Valid combination!
+      validCombinations.push([...currentCombination]);
+      return;
+    }
+
+    const currentClass = planClasses[classIndex];
+
+    // Try each section of the current plan class
+    currentClass.sections.forEach(section => {
+      currentCombination.push({
+        className: currentClass.name,
+        section: section
+      });
+
+      generateCombinations(classIndex + 1, currentCombination);
+
+      currentCombination.pop();
+    });
+  }
+
+  generateCombinations(0, []);
+  return validCombinations;
 }
 
 function updateContent(html) {
