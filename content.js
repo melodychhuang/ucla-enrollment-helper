@@ -227,49 +227,140 @@ function extractClasses() {
 
 function extractSectionFromEnrolledRow(row) {
   try {
-    const text = row.textContent;
     const cells = Array.from(row.querySelectorAll('td'));
 
-    console.log('=== DEBUGGING ROW ===');
-    console.log('Row HTML:', row.outerHTML.substring(0, 500));
-    console.log('Row text:', text.substring(0, 200));
-    console.log('Number of cells:', cells.length);
-
-    // Log each cell's content
-    cells.forEach((cell, i) => {
-      console.log(`Cell ${i}:`, cell.textContent.trim().substring(0, 100));
-    });
-
-    // Extract class code (e.g., "STATS 20", "MATH 32B")
-    const classCodeMatch = text.match(/([A-Z]+)\s+(\d{1,3}[A-Z]?)\b/);
-    if (!classCodeMatch) {
-      console.log('No class code found in row');
+    // Section rows have 9 cells - skip other rows
+    if (cells.length !== 9) {
       return null;
     }
 
-    const className = `${classCodeMatch[1]} ${classCodeMatch[2]}`;
-    console.log('Found class:', className);
+    // Extract data from cells
+    const sectionText = cells[1]?.textContent.trim(); // "Lec 1", "Dis 1D"
+    const statusText = cells[2]?.textContent.trim(); // "Enrolled"
+    const daysText = cells[4]?.textContent.trim(); // "MW", "MWF", "R"
+    const timeText = cells[5]?.textContent.trim(); // "11am-12:15pm"
+    const locationText = cells[6]?.textContent.trim();
+    const unitsText = cells[7]?.textContent.trim();
 
-    // Extract section data
-    const section = extractSectionData(row);
-    if (!section) {
-      console.log('No section data extracted');
+    console.log(`Section row: ${sectionText} | Days: ${daysText} | Time: ${timeText} | Status: ${statusText}`);
+
+    // Find class code by looking at parent/ancestor elements
+    let className = null;
+    let currentElement = row.parentElement;
+
+    // Search up the DOM tree for class code
+    for (let i = 0; i < 5 && currentElement; i++) {
+      const parentText = currentElement.textContent;
+      const classMatch = parentText.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s+[-\u2013\u2014]/); // Match "MATH 32B -" or "E 4 -"
+      if (classMatch) {
+        className = classMatch[1];
+        break;
+      }
+      currentElement = currentElement.parentElement;
+    }
+
+    if (!className) {
+      console.log('Could not find class name for this section');
       return null;
     }
 
-    // Mark as enrolled if it has the icon-ok
-    if (row.querySelector('.icon-ok')) {
-      section.status = 'Enrolled';
+    console.log(`Found class: ${className}`);
+
+    // Parse section number and type
+    let sectionNumber = '';
+    let type = 'LEC';
+
+    const sectionMatch = sectionText.match(/(Lec|Dis|Lab)\s*(\d+[A-Z]?)/i);
+    if (sectionMatch) {
+      type = sectionMatch[1].toUpperCase().substring(0, 3);
+      if (type === 'LEC') type = 'LEC';
+      else if (type === 'DIS') type = 'DIS';
+      else if (type === 'LAB') type = 'LAB';
+      sectionNumber = sectionMatch[2];
     }
+
+    // Parse days
+    const days = parseDays(daysText);
+    if (!days || days.length === 0) {
+      console.log('No valid days found');
+      return null;
+    }
+
+    // Parse time with new format
+    const timeMatch = timeText.match(/(\d{1,2}(?::\d{2})?[ap]m)\s*-\s*(\d{1,2}(?::\d{2})?[ap]m)/i);
+    if (!timeMatch) {
+      console.log('No valid time found:', timeText);
+      return null;
+    }
+
+    const startTime = normalizeTime(timeMatch[1]);
+    const endTime = normalizeTime(timeMatch[2]);
+
+    const section = {
+      sectionNumber,
+      type,
+      schedule: {
+        days,
+        startTime,
+        endTime,
+        location: locationText
+      },
+      status: statusText
+    };
+
+    console.log(`✓ Extracted: ${className} ${type} ${sectionNumber}, ${days.join('')} ${startTime}-${endTime}`);
 
     return {
-      className: className,
-      section: section
+      className,
+      section
     };
   } catch (e) {
     console.error('Error extracting enrolled section:', e);
     return null;
   }
+}
+
+function parseDays(daysText) {
+  if (!daysText) return [];
+
+  const days = [];
+  const cleaned = daysText.toUpperCase().trim();
+
+  for (let i = 0; i < cleaned.length; i++) {
+    const char = cleaned[i];
+    if (char === 'M') days.push('Mo');
+    else if (char === 'T') {
+      // Check if next char is 'R' for Thursday
+      if (i + 1 < cleaned.length && cleaned[i + 1] === 'R') {
+        days.push('Th');
+        i++; // Skip the 'R'
+      } else {
+        days.push('Tu');
+      }
+    }
+    else if (char === 'W') days.push('We');
+    else if (char === 'R') {
+      // Standalone R means Thursday
+      if (i === 0 || cleaned[i - 1] !== 'T') {
+        days.push('Th');
+      }
+    }
+    else if (char === 'F') days.push('Fr');
+  }
+
+  return days;
+}
+
+function normalizeTime(timeStr) {
+  // Convert "9am" to "9:00 AM" and "9:50pm" to "9:50 PM"
+  const match = timeStr.match(/(\d{1,2})(?::(\d{2}))?([ap]m)/i);
+  if (!match) return timeStr;
+
+  const hours = match[1];
+  const minutes = match[2] || '00';
+  const period = match[3].toUpperCase();
+
+  return `${hours}:${minutes} ${period}`;
 }
 
 function extractClassData(row) {
@@ -304,133 +395,18 @@ function extractClassData(row) {
 }
 
 function extractSectionData(row) {
-  try {
-    const text = row.textContent;
-
-    // Extract section number - try multiple patterns
-    let sectionNumber = '';
-    let type = 'LEC';
-
-    // Pattern 1: "Lec 1", "Dis 1A", etc.
-    const sectionMatch1 = text.match(/(?:Lec|Lecture|Dis|Discussion|Lab)\s*(\d+[A-Z]?)/i);
-    if (sectionMatch1) {
-      sectionNumber = sectionMatch1[1];
-    }
-
-    // Pattern 2: Just "Section 001" or "Sec 001"
-    const sectionMatch2 = text.match(/(?:Section|Sec)\s*(\d+[A-Z]?)/i);
-    if (sectionMatch2 && !sectionNumber) {
-      sectionNumber = sectionMatch2[1];
-    }
-
-    // Extract type (Lecture, Discussion, Lab)
-    const typeMatch = text.match(/(Lecture|Discussion|Lab|Lec|Dis)/i);
-    if (typeMatch) {
-      const typeStr = typeMatch[1].toUpperCase();
-      if (typeStr.startsWith('LEC')) type = 'LEC';
-      else if (typeStr.startsWith('DIS')) type = 'DIS';
-      else if (typeStr.startsWith('LAB')) type = 'LAB';
-    }
-
-    // Extract days and times
-    const schedule = extractSchedule(text);
-
-    // Extract status (Open, Closed, Waitlist)
-    const status = extractStatus(text);
-
-    if (!schedule.days.length || !schedule.startTime) {
-      console.log('Skipping row - no valid schedule found:', text.substring(0, 100));
-      return null; // Skip if no valid schedule
-    }
-
-    console.log(`Extracted section: ${type} ${sectionNumber}, ${schedule.days.join('')} ${schedule.startTime}-${schedule.endTime}, Status: ${status}`);
-
-    return {
-      sectionNumber,
-      type,
-      schedule,
-      status
-    };
-  } catch (e) {
-    console.error('Error extracting section:', e);
-    return null;
-  }
+  // This function is kept for backwards compatibility but not used anymore
+  // Data is now extracted directly from cells in extractSectionFromEnrolledRow
+  return null;
 }
 
 function extractSchedule(text) {
-  const schedule = {
-    days: [],
-    startTime: '',
-    endTime: '',
-    location: ''
-  };
-
-  // Try multiple patterns for day/time extraction
-
-  // Pattern 1: "MWF 10:00 AM - 11:50 AM" (compact days)
-  let match = text.match(/([MTWRF]+)\s+(\d{1,2}:\d{2}\s*[AP]M)\s*-\s*(\d{1,2}:\d{2}\s*[AP]M)/i);
-
-  // Pattern 2: "Mon, Wed, Fri 10:00AM-11:50AM" (full names with commas)
-  if (!match) {
-    match = text.match(/((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:,?\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun))*)\s+(\d{1,2}:\d{2}\s*[AP]M)\s*-\s*(\d{1,2}:\d{2}\s*[AP]M)/i);
-    if (match) {
-      // Convert full day names to abbreviations
-      const dayString = match[1]
-        .replace(/Monday|Mon/gi, 'Mo')
-        .replace(/Tuesday|Tue/gi, 'Tu')
-        .replace(/Wednesday|Wed/gi, 'We')
-        .replace(/Thursday|Thu/gi, 'Th')
-        .replace(/Friday|Fri/gi, 'Fr')
-        .replace(/,/g, '');
-      schedule.days = dayString.split(/\s+/).filter(d => d);
-      schedule.startTime = match[2];
-      schedule.endTime = match[3];
-    }
-  }
-
-  // Pattern 3: Standard MTWRF format
-  if (match && !schedule.days.length) {
-    // Parse days: MTWRF -> ['Mo', 'Tu', 'We', 'Th', 'Fr']
-    const dayString = match[1].toUpperCase();
-    schedule.days = [];
-
-    for (let i = 0; i < dayString.length; i++) {
-      const char = dayString[i];
-      if (char === 'M') schedule.days.push('Mo');
-      else if (char === 'T') {
-        // Check if next char is 'R' for Thursday
-        if (i + 1 < dayString.length && dayString[i + 1] === 'R') {
-          schedule.days.push('Th');
-          i++; // Skip the 'R'
-        } else {
-          schedule.days.push('Tu');
-        }
-      } else if (char === 'W') schedule.days.push('We');
-      else if (char === 'R') {
-        // Standalone R means Thursday
-        if (i === 0 || dayString[i - 1] !== 'T') {
-          schedule.days.push('Th');
-        }
-      } else if (char === 'F') schedule.days.push('Fr');
-    }
-
-    schedule.startTime = match[2];
-    schedule.endTime = match[3];
-  }
-
-  // Extract location
-  const locationMatch = text.match(/(?:Room|Bldg|Building)\s*:?\s*([A-Z0-9\s]+)/i);
-  if (locationMatch) {
-    schedule.location = locationMatch[1].trim();
-  }
-
-  return schedule;
+  // Deprecated - not used anymore
+  return { days: [], startTime: '', endTime: '', location: '' };
 }
 
 function extractStatus(text) {
-  if (/open/i.test(text)) return 'Open';
-  if (/waitl/i.test(text)) return 'Waitlist';
-  if (/closed/i.test(text)) return 'Closed';
+  // Deprecated - not used anymore
   return 'Unknown';
 }
 
