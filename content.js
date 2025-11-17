@@ -256,15 +256,19 @@ function extractClassData() {
 
   // Extract all class entries
   // Pattern: "Class 1: Department\n\nCourse# - Course Name"
-  const classPattern = /Class\s+(\d+):\s*([^\n]+)\n\n(\d+)\s*-\s*([^\n]+)/g;
+  const classPattern = /Class\s+(\d+):\s*([^\n]+)\n\n(\d+|[A-Z]+)\s*-\s*([^\n]+)/g;
 
   let match;
+  let matchCount = 0;
   while ((match = classPattern.exec(pageText)) !== null) {
+    matchCount++;
     const classNumber = match[1];
     const department = match[2].trim();
     const courseNumber = match[3].trim();
     const courseName = match[4].trim();
     const fullClassName = `${department} ${courseNumber}`;
+
+    console.log(`Found Class ${classNumber}: ${fullClassName}`);
 
     // Extract the section for this specific class
     const sectionData = extractClassSection(pageText, classNumber, fullClassName);
@@ -279,9 +283,12 @@ function extractClassData() {
         sections: sectionData.sections,
         alternatives: sectionData.alternatives
       });
+    } else {
+      console.warn(`No section data for Class ${classNumber}`);
     }
   }
 
+  console.log(`Total class pattern matches: ${matchCount}`);
   console.log('Extracted classes:', classes);
   return { classes, timestamp: Date.now() };
 }
@@ -330,7 +337,8 @@ function parseSections(text) {
   const sections = [];
 
   // Pattern: \tLec 2\t\nOpen\n67 of 160 Left\t\tTR\t3:30pm-4:45pm\t
-  const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t\n]+)\t\s*\n\s*(Open|Closed|Waitlist|Enrolled)\s*\n\s*([^\t\n]*?)\s*\t+\s*([MTWRF]+)\s+(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
+  // More flexible regex to handle variations
+  const sectionRegex = /\t(Lec|Dis|Lab)\s+([^\t]+)\t[^\n]*\n(Open|Closed|Waitlist|Enrolled)\n([^\t]*)\t[^\t]*\t([MTWRF]+)\t(\d+:\d+[ap]m-\d+:\d+[ap]m)/gi;
 
   let sectionMatch;
   while ((sectionMatch = sectionRegex.exec(text)) !== null) {
@@ -353,6 +361,7 @@ function parseSections(text) {
     });
   }
 
+  console.log(`parseSections found ${sections.length} sections`);
   return sections;
 }
 
@@ -691,32 +700,50 @@ function scorePlan(plan) {
 function checkForChanges(currentData) {
   if (!previousClassData) return;
 
-  // Check if any closed class opened up
+  // Check if any closed class sections opened up
   for (const currentClass of currentData.classes) {
     const prevClass = previousClassData.classes.find(c => c.number === currentClass.number);
 
-    if (prevClass &&
-        prevClass.seatInfo.type === 'closed' &&
-        currentClass.seatInfo.type === 'open') {
+    if (!prevClass) continue;
 
-      sendNotification(
-        `${currentClass.name} is now OPEN!`,
-        `Class ${currentClass.number} has seats available. Enroll now!`
-      );
-    }
+    // Check each section
+    for (const currentSection of currentClass.sections) {
+      const prevSection = prevClass.sections.find(s => s.number === currentSection.number && s.type === currentSection.type);
 
-    // Check alternatives too
-    for (const currentAlt of currentClass.alternatives) {
-      const prevAlt = prevClass?.alternatives.find(a => a.number === currentAlt.number);
-
-      if (prevAlt &&
-          prevAlt.seatInfo.type === 'closed' &&
-          currentAlt.seatInfo.type === 'open') {
+      if (prevSection &&
+          prevSection.seatInfo &&
+          currentSection.seatInfo &&
+          prevSection.seatInfo.type === 'closed' &&
+          currentSection.seatInfo.type === 'open') {
 
         sendNotification(
-          `Alternative opened for ${currentClass.name}!`,
-          `Alternative ${currentAlt.number} (${currentAlt.name}) is now open!`
+          `${currentClass.name} ${currentSection.type} ${currentSection.number} is now OPEN!`,
+          `Class ${currentClass.number} has seats available. Enroll now!`
         );
+      }
+    }
+
+    // Check alternatives
+    for (const currentAlt of currentClass.alternatives) {
+      const prevAlt = prevClass.alternatives.find(a => a.number === currentAlt.number);
+
+      if (!prevAlt) continue;
+
+      // Check alternative sections
+      for (const currentAltSection of currentAlt.sections || []) {
+        const prevAltSection = prevAlt.sections?.find(s => s.number === currentAltSection.number && s.type === currentAltSection.type);
+
+        if (prevAltSection &&
+            prevAltSection.seatInfo &&
+            currentAltSection.seatInfo &&
+            prevAltSection.seatInfo.type === 'closed' &&
+            currentAltSection.seatInfo.type === 'open') {
+
+          sendNotification(
+            `Alternative ${currentAlt.number} for ${currentClass.name} is now OPEN!`,
+            `${currentAltSection.type} ${currentAltSection.number} has seats available!`
+          );
+        }
       }
     }
   }
