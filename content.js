@@ -145,6 +145,26 @@ function runAnalysis() {
   displayResults(classes);
 }
 
+function getSubjectCode(subjectName) {
+  // Convert full subject names to UCLA department codes
+  const subjectMap = {
+    'Statistics': 'STATS',
+    'Mathematics': 'MATH',
+    'Computer Science': 'COM SCI',
+    'Economics': 'ECON',
+    'Clusters': 'CLUSTER',
+    'Aerospace Studies': 'AERO ST',
+    'English': 'ENGL',
+    'History': 'HIST',
+    'Physics': 'PHYSICS',
+    'Chemistry': 'CHEM',
+    'Biology': 'LIFESCI'
+    // Add more as needed
+  };
+
+  return subjectMap[subjectName] || subjectName.substring(0, 1).toUpperCase();
+}
+
 function extractClasses() {
   // Extract TWO separate lists:
   // 1. Study List (enrolled - fixed constraints)
@@ -156,31 +176,36 @@ function extractClasses() {
   // Build a map of class indices to class names FIRST
   const classNameMap = new Map();
 
-  // Debug: log all row IDs to understand structure
-  const allRows = document.querySelectorAll('tr[id]');
-  console.log(`Total rows with IDs: ${allRows.length}`);
+  // Class names are in <p> tags with IDs like "crsLabel..."
+  // Find all paragraphs with "Class X:" pattern
+  const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
+  console.log(`Found ${allParagraphs.length} class label paragraphs`);
 
-  // Look for class header rows - they should be siblings/parents of section rows
-  allRows.forEach(row => {
-    const rowId = row.id;
+  allParagraphs.forEach((p, index) => {
+    const text = p.textContent;
+    const match = text.match(/Class\s+(\d+):\s+(.+)/);
 
-    // Skip section rows
-    if (rowId.includes('sectionListView')) return;
+    if (match) {
+      const classNum = match[1]; // "1", "2", etc
+      const subject = match[2]; // "Statistics", "Mathematics", etc
 
-    // Look for rows with courseListView pattern
-    if (rowId.includes('courseListView')) {
-      const match = rowId.match(/ctrl(\d+)/);
-      if (match) {
-        const idx = match[1];
-        const text = row.textContent;
+      // Get the next sibling paragraph which should have the course number
+      const nextP = p.nextElementSibling;
+      if (nextP && nextP.tagName === 'P') {
+        const courseText = nextP.textContent;
+        // Pattern: "20 - Introduction to..."
+        const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
 
-        // Try to find class code in the row's text
-        const classMatch = text.match(/([A-Z]+\s+\d{1,3}[A-Z]?)\s*[-–—]/);
-        if (classMatch) {
-          classNameMap.set(idx, classMatch[1]);
-          console.log(`Map: ctrl${idx} → ${classMatch[1]}`);
-        } else {
-          console.log(`Found row ctrl${idx} but no class match. Text: ${text.substring(0, 100)}`);
+        if (courseMatch) {
+          const courseNumber = courseMatch[1];
+          // Create class code: subject abbreviation + number
+          const subjectCode = getSubjectCode(subject);
+          const className = `${subjectCode} ${courseNumber}`;
+
+          // Map using indices 0, 2, 4, 6... (they skip even numbers)
+          const idx = (parseInt(classNum) - 1) * 2;
+          classNameMap.set(idx.toString(), className);
+          console.log(`Map: Class ${classNum} (ctrl${idx}) → ${className}`);
         }
       }
     }
