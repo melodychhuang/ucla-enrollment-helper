@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "UCLA Class Finder",
+  "version": "1.0",
+  "permissions": [],
+  "host_permissions": ["https://be.my.ucla.edu/*"],
+  "content_scripts": [{
+    "matches": ["https://be.my.ucla.edu/*"],
+    "js": ["finder.js"]
+  }]
+}
