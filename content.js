@@ -215,6 +215,10 @@ function extractClassData() {
   // Get fresh text content each time
   const allText = document.body.innerText;
 
+  // Debug: check if "Alternative" appears anywhere in the page
+  const altCount = (allText.match(/Alternative/gi) || []).length;
+  console.log(`Total page text length: ${allText.length} chars, contains ${altCount} instances of "Alternative"`);
+
   // Pattern to match class information
   const classPattern = /Class\s+(\d+):\s+(.+?)(?=Class\s+\d+:|$)/gs;
 
@@ -226,6 +230,10 @@ function extractClassData() {
     console.log(`Found Class ${classNum}: ${className}`);
 
     const classText = match[0];
+
+    // Debug: show a preview of what we captured
+    console.log(`Captured text length: ${classText.length} chars, preview: ${classText.substring(0, 150)}...`);
+
     const sections = parseSections(classText);
 
     console.log(`Class ${classNum}: Found ${sections.length} sections, ${sections.filter(s => s.isAlternative).length} alternatives`);
@@ -267,10 +275,15 @@ function parseSections(classText) {
 
   console.log(`parseSections: regex matched ${matchCount} times, found ${sections.length} sections`);
 
+  // Debug: show what text we're searching
+  const alternativesLength = classText.match(/Alternative/gi)?.length || 0;
+  console.log(`Looking for alternatives in text of length: ${classText.length}, found "${alternativesLength}" instances of "Alternative"`);
+  if (alternativesLength > 0) {
+    console.log('Sample text containing Alternative:', classText.substring(classText.indexOf('Alternative') - 50, classText.indexOf('Alternative') + 200));
+  }
+
   // Also look for alternative section listings
   const alternatives = findAlternativeSections(classText);
-  const alternativesLength = classText.match(/Alternative/gi)?.length || 0;
-  console.log(`Looking for alternatives in text of length: ${classText.length}`);
 
   if (alternatives.length > 0) {
     console.log(`Found ${alternatives.length} alternative sections`);
