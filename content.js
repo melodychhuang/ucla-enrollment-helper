@@ -3,6 +3,7 @@ console.log('UCLA Enrollment Helper: Loaded');
 const REFRESH_RATE = 1000;
 let monitoring = false;
 let monitorInterval = null;
+let alternatesExpanded = false; // Track if we've already expanded alternates
 
 setTimeout(init, 2000);
 
@@ -122,15 +123,17 @@ function createUI() {
 
 function toggleMonitoring() {
   const btn = document.getElementById('eh-toggle');
-  
+
   if (monitoring) {
     monitoring = false;
     clearInterval(monitorInterval);
+    alternatesExpanded = false; // Reset when stopping
     btn.textContent = 'Start Monitor';
     btn.classList.remove('eh-btn-stop');
     updateContent('<div class="eh-status">Monitoring stopped</div>');
   } else {
     monitoring = true;
+    alternatesExpanded = false; // Reset when starting
     btn.textContent = 'Stop Monitor';
     btn.classList.add('eh-btn-stop');
     runAnalysis();
@@ -141,12 +144,20 @@ function toggleMonitoring() {
 function runAnalysis() {
   console.log('=== RUNNING ANALYSIS ===');
 
-  // First, expand all alternate sections to see all options
-  expandAlternates(() => {
+  // Only expand alternates once on first run
+  if (!alternatesExpanded) {
+    expandAlternates(() => {
+      alternatesExpanded = true;
+      const classes = extractClasses();
+      console.log('Extracted classes:', classes);
+      displayResults(classes);
+    });
+  } else {
+    // Alternates already expanded, just analyze
     const classes = extractClasses();
     console.log('Extracted classes:', classes);
     displayResults(classes);
-  });
+  }
 }
 
 function expandAlternates(callback) {
