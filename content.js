@@ -3,6 +3,7 @@ console.log('UCLA Enrollment Helper: Loaded');
 const REFRESH_RATE = 1000;
 let monitoring = false;
 let monitorInterval = null;
+let dropdownsExpanded = false; // Track if we've already expanded dropdowns
 
 setTimeout(init, 2000);
 
@@ -122,13 +123,15 @@ function createUI() {
 
 function toggleMonitoring() {
   const btn = document.getElementById('eh-toggle');
-  
+
   if (monitoring) {
     monitoring = false;
     clearInterval(monitorInterval);
     btn.textContent = 'Start Monitor';
     btn.classList.remove('eh-btn-stop');
     updateContent('<div class="eh-status">Monitoring stopped</div>');
+    // Reset dropdown flag in case user wants to restart
+    dropdownsExpanded = false;
   } else {
     monitoring = true;
     btn.textContent = 'Stop Monitor';
@@ -138,8 +141,81 @@ function toggleMonitoring() {
   }
 }
 
+function expandAllDropdowns() {
+  // Only expand once, then stop checking
+  if (dropdownsExpanded) {
+    console.log('Dropdowns already expanded, skipping...');
+    return true;
+  }
+
+  console.log('=== EXPANDING DROPDOWNS ===');
+
+  // Find all potential dropdown/collapse triggers
+  // UCLA class planner uses various patterns for collapsible sections
+  const selectors = [
+    'button[aria-expanded="false"]',
+    'a[aria-expanded="false"]',
+    '[data-toggle="collapse"]',
+    '.collapse-toggle:not(.expanded)',
+    'button.accordion-button.collapsed',
+    '[class*="collapse"]:not([class*="show"])',
+    'button[class*="expand"]',
+    'a[class*="expand"]'
+  ];
+
+  let expandedCount = 0;
+
+  // Try each selector
+  selectors.forEach(selector => {
+    try {
+      const elements = document.querySelectorAll(selector);
+      console.log(`Found ${elements.length} elements matching: ${selector}`);
+
+      elements.forEach(el => {
+        // Check if it's actually collapsed
+        const isCollapsed =
+          el.getAttribute('aria-expanded') === 'false' ||
+          el.classList.contains('collapsed') ||
+          !el.classList.contains('show');
+
+        if (isCollapsed) {
+          console.log(`Clicking to expand:`, el);
+          el.click();
+          expandedCount++;
+        }
+      });
+    } catch (e) {
+      console.log(`Error with selector ${selector}:`, e);
+    }
+  });
+
+  console.log(`Expanded ${expandedCount} dropdowns`);
+
+  // Verify all are now expanded
+  setTimeout(() => {
+    const stillCollapsed = document.querySelectorAll('[aria-expanded="false"]');
+    if (stillCollapsed.length === 0) {
+      console.log('✓ All dropdowns verified as expanded');
+      dropdownsExpanded = true; // Set flag to stop checking
+    } else {
+      console.log(`⚠ Still ${stillCollapsed.length} collapsed elements remaining`);
+      // Try one more time after a delay
+      setTimeout(() => {
+        dropdownsExpanded = true; // Stop after second attempt
+      }, 500);
+    }
+  }, 500);
+
+  return expandedCount > 0;
+}
+
 function runAnalysis() {
   console.log('=== RUNNING ANALYSIS ===');
+
+  // First, expand all dropdowns (only once)
+  expandAllDropdowns();
+
+  // Extract classes (will work better with expanded dropdowns)
   const classes = extractClasses();
   console.log('Extracted classes:', classes);
   displayResults(classes);
