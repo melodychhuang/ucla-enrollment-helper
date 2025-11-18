@@ -374,20 +374,51 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Get class name from map using row ID
     const rowId = row.id || '';
-    console.log(`\n[ROW DEBUG] Processing row ID: ${rowId}`);
-    console.log(`[ROW DEBUG] Section: ${sectionText}, Days: ${daysText}, Time: ${timeText}`);
+    const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
 
     // Try to extract class name using different patterns
     let className = null;
     let matchPattern = '';
 
-    // Pattern 1: Extract the FIRST ctrl number after courseListView_ (this is the actual class)
-    // This handles both regular rows and alternate rows correctly
-    const ctrlMatch = rowId.match(/courseListView_ctrl(\d+)/);
-    if (ctrlMatch) {
-      className = classNameMap.get(ctrlMatch[1]);
-      matchPattern = `Pattern 1 (ctrl${ctrlMatch[1]})`;
-      console.log(`[ROW DEBUG] Pattern 1 match: ctrl${ctrlMatch[1]} → ${className}`);
+    // For alternates, ALWAYS use the closest class label (could be different class)
+    if (isInAlternatePanel) {
+      // Walk up the DOM tree to find the nearest class label for THIS alternate
+      let currentElement = row.parentElement;
+      let foundLabel = null;
+
+      while (currentElement && !foundLabel) {
+        // Look backwards for a <p id="crsLabel"> before this row
+        const prevElements = Array.from(currentElement.querySelectorAll('p[id^="crsLabel"]'));
+
+        for (let i = prevElements.length - 1; i >= 0; i--) {
+          const labelElement = prevElements[i];
+          // Check if this label appears before our row in the DOM
+          if (labelElement.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) {
+            foundLabel = labelElement;
+            break;
+          }
+        }
+
+        if (foundLabel) {
+          const labelId = foundLabel.id.replace('crsLabel', '');
+          className = classNameMap.get(labelId);
+          matchPattern = `Alternate label (${labelId})`;
+          console.log(`[ROW DEBUG] Alternate label match: ${labelId} → ${className}`);
+          break;
+        }
+
+        currentElement = currentElement.parentElement;
+      }
+    }
+
+    // Pattern 1: Extract the FIRST ctrl number after courseListView_ (for main plan rows)
+    if (!className) {
+      const ctrlMatch = rowId.match(/courseListView_ctrl(\d+)/);
+      if (ctrlMatch) {
+        className = classNameMap.get(ctrlMatch[1]);
+        matchPattern = `Pattern 1 (ctrl${ctrlMatch[1]})`;
+        console.log(`[ROW DEBUG] Pattern 1 match: ctrl${ctrlMatch[1]} → ${className}`);
+      }
     }
 
     // Pattern 2: Alternate rows might have a different ID pattern
@@ -803,29 +834,31 @@ function displayResults(data) {
           html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
         } else {
           // Sort combinations by:
-          // 1. Number of open sections (more is better)
+          // 1. Number of Alt 1s (fewer is better - prefer original plan)
           // 2. Total available seats (higher is better)
           const rankedCombos = validCombos.map(comboData => {
             let totalSeats = 0;
-            let openCount = 0;
+            let numSwaps = 0; // Count how many alternates are NOT Alt 1
 
-            comboData.sections.forEach(item => {
-              const seatInfo = item.section.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
-              if (seatInfo) {
-                const availableSeats = parseInt(seatInfo[1]);
-                totalSeats += availableSeats;
-                if (availableSeats > 0) openCount++;
-              }
-              // Also count as open if status starts with "Open"
-              if (item.section.status && item.section.status.startsWith('Open')) {
-                openCount++;
+            comboData.alternateLabels.forEach(alt => {
+              // Alt 1 = original plan, Alt 2+ = swaps
+              if (alt.altNumber > 1) {
+                numSwaps++;
               }
             });
 
-            return { ...comboData, totalSeats, openCount };
+            // Calculate total available seats
+            comboData.sections.forEach(item => {
+              const seatInfo = item.section.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+              if (seatInfo) {
+                totalSeats += parseInt(seatInfo[1]);
+              }
+            });
+
+            return { ...comboData, totalSeats, numSwaps };
           }).sort((a, b) => {
-            // First sort by number of open sections (descending)
-            if (b.openCount !== a.openCount) return b.openCount - a.openCount;
+            // First sort by number of swaps (fewer is better = prefer original plan)
+            if (a.numSwaps !== b.numSwaps) return a.numSwaps - b.numSwaps;
             // Then by total seats (descending)
             return b.totalSeats - a.totalSeats;
           });
@@ -841,37 +874,20 @@ function displayResults(data) {
           const displayLimit = Math.min(rankedCombos.length, 20);
 
           for (let i = 0; i < displayLimit; i++) {
-            const { sections, alternateLabels, totalSeats, openCount } = rankedCombos[i];
+            const { sections, alternateLabels, totalSeats, numSwaps } = rankedCombos[i];
 
-            // Build plan title with alternatives
+            // Build plan title with alternatives (simplified)
             const planTitle = alternateLabels.map(alt =>
-              `${alt.className} Alt ${alt.altNumber}`
+              alt.altNumber === 1 ? alt.className : `${alt.className} Alt ${alt.altNumber}`
             ).join(' + ');
 
-            // Determine if this is the best plan (all sections open)
-            const allOpen = openCount === sections.length;
-            const planLabel = i === 0 && allOpen ? ' 🌟 BEST' : '';
+            // Determine if this is the original plan (no swaps)
+            const isOriginal = numSwaps === 0;
+            const planLabel = isOriginal ? ' 🌟 ORIGINAL' : '';
 
-            html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid ${allOpen ? '#10b981' : '#e5e7eb'};">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                <div style="font-weight: 600; font-size: 11px; color: #8b5cf6;">Plan ${String.fromCharCode(65 + i)}: ${planTitle}${planLabel}</div>
-                <div style="font-size: 9px; color: #10b981; background: #d1fae5; padding: 2px 6px; border-radius: 3px;">
-                  ${openCount}/${sections.length} open · ${totalSeats} seats
-                </div>
-              </div>`;
-
-            sections.forEach(item => {
-              const sec = item.section;
-              const daysStr = sec.schedule.days.join(',');
-              const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
-              const seatDisplay = seatInfo ? ` - ${seatInfo[1]} seats` : '';
-
-              html += `<div style="font-size: 10px; color: #374151; padding: 2px 0; padding-left: 8px;">
-                <strong>${item.className}</strong> ${sec.type} ${sec.sectionNumber} <span style="color: #6b7280; font-size: 9px;">${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}${seatDisplay}</span>
-              </div>`;
-            });
-
-            html += '</div>';
+            html += `<div style="margin-bottom: 8px; padding: 6px 8px; background: white; border-radius: 4px; border: 1px solid ${isOriginal ? '#10b981' : '#e5e7eb'};">
+              <div style="font-weight: 600; font-size: 11px; color: #8b5cf6;">Plan ${String.fromCharCode(65 + i)}${planLabel}: ${planTitle}</div>
+            </div>`;
           }
 
           if (rankedCombos.length > displayLimit) {
