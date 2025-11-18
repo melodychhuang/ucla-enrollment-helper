@@ -324,15 +324,40 @@ function extractClasses() {
       planMap.get(className).push(section);
     } else if (isInAlternatePanel) {
       // Find the parent class this alternate belongs to
-      const parentContainer = row.closest('div[id^="ctl00_MainContent_planClassListView_courseListView_ctrl"]');
+      // Try multiple approaches to find the parent container
+      let parentContainer = row.closest('div[id^="ctl00_MainContent_planClassListView_courseListView_ctrl"]');
+
+      // If that didn't work, try finding any parent with courseListView in ID
+      if (!parentContainer) {
+        parentContainer = row.closest('div[id*="courseListView_ctrl"]');
+      }
+
       let parentClassName = null;
 
       if (parentContainer) {
+        console.log(`🔍 Found parent container with ID: ${parentContainer.id}`);
         // Extract the ctrl number that comes RIGHT AFTER courseListView_
         const parentMatch = parentContainer.id.match(/courseListView_ctrl(\d+)/);
         if (parentMatch) {
           parentClassName = classNameMap.get(parentMatch[1]);
-          console.log(`🔍 Found parent container for alternate: ctrl${parentMatch[1]} = ${parentClassName}`);
+          console.log(`🔍 Parent ctrl${parentMatch[1]} maps to: ${parentClassName}`);
+        } else {
+          console.log(`⚠️ Could not extract ctrl number from: ${parentContainer.id}`);
+        }
+      } else {
+        console.log(`⚠️ No parent container found for alternate row`);
+        // Fallback: Check if this className exists as a main class in the classNameMap
+        // Main classes have ctrl numbers, so look for entries with ctrl in the key
+        const mainClasses = new Set();
+        classNameMap.forEach((name, key) => {
+          if (key.startsWith('ctrl') || (!isNaN(parseInt(key)) && parseInt(key) < 100)) {
+            mainClasses.add(name);
+          }
+        });
+
+        if (mainClasses.has(className)) {
+          parentClassName = className;
+          console.log(`✓ Fallback: ${className} found in main classes`);
         }
       }
 
