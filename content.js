@@ -140,9 +140,55 @@ function toggleMonitoring() {
 
 function runAnalysis() {
   console.log('=== RUNNING ANALYSIS ===');
-  const classes = extractClasses();
-  console.log('Extracted classes:', classes);
-  displayResults(classes);
+
+  // First, expand all alternate sections to see all options
+  expandAlternates(() => {
+    const classes = extractClasses();
+    console.log('Extracted classes:', classes);
+    displayResults(classes);
+  });
+}
+
+function expandAlternates(callback) {
+  // Find all alternate toggle buttons
+  const toggleButtons = document.querySelectorAll('button[id^="altTog"]');
+  console.log(`Found ${toggleButtons.length} alternate toggle buttons`);
+
+  if (toggleButtons.length === 0) {
+    // No alternates to expand, proceed directly
+    callback();
+    return;
+  }
+
+  // Click each toggle button to expand alternates
+  let expanded = 0;
+  toggleButtons.forEach((btn, index) => {
+    console.log(`Expanding alternates: ${btn.id}`);
+
+    // Check if already expanded
+    const isExpanded = btn.getAttribute('aria-expanded') === 'true';
+
+    if (!isExpanded) {
+      btn.click();
+    }
+
+    expanded++;
+
+    // After expanding the last button, wait a bit for content to load, then callback
+    if (expanded === toggleButtons.length) {
+      setTimeout(callback, 300); // Wait 300ms for content to load
+    }
+  });
+
+  // If all were already expanded, proceed immediately
+  if (expanded === toggleButtons.length && toggleButtons.length > 0) {
+    const allExpanded = Array.from(toggleButtons).every(btn =>
+      btn.getAttribute('aria-expanded') === 'true'
+    );
+    if (allExpanded) {
+      callback();
+    }
+  }
 }
 
 function getSubjectCode(subjectName) {
@@ -154,15 +200,34 @@ function getSubjectCode(subjectName) {
     'Economics': 'ECON',
     'Clusters': 'CLUSTER',
     'Aerospace Studies': 'AERO ST',
+    'Arts': 'ARTS',
+    'Art': 'ART',
     'English': 'ENGL',
     'History': 'HIST',
     'Physics': 'PHYSICS',
     'Chemistry': 'CHEM',
-    'Biology': 'LIFESCI'
+    'Biology': 'LIFESCI',
+    'Life Sciences': 'LIFESCI',
+    'Political Science': 'POL SCI',
+    'Psychology': 'PSYCH'
     // Add more as needed
   };
 
-  return subjectMap[subjectName] || subjectName.substring(0, 1).toUpperCase();
+  // Try exact match first
+  if (subjectMap[subjectName]) {
+    return subjectMap[subjectName];
+  }
+
+  // Try partial match (in case of extra text)
+  for (const [key, value] of Object.entries(subjectMap)) {
+    if (subjectName.includes(key)) {
+      return value;
+    }
+  }
+
+  // Fallback: return first word or abbreviation
+  const firstWord = subjectName.split(' ')[0];
+  return firstWord.toUpperCase().substring(0, 7); // Max 7 chars
 }
 
 function extractClasses() {
@@ -181,13 +246,16 @@ function extractClasses() {
   const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
   console.log(`Found ${allParagraphs.length} class label paragraphs`);
 
+  let lastClassName = null; // Track the most recent class name for alternates
+
   allParagraphs.forEach((p, index) => {
     const text = p.textContent;
-    const match = text.match(/Class\s+(\d+):\s+(.+)/);
 
-    if (match) {
-      const classNum = match[1]; // "1", "2", etc
-      const subject = match[2]; // "Statistics", "Mathematics", etc
+    // Check for main class labels: "Class X: Subject"
+    const classMatch = text.match(/Class\s+(\d+):\s+(.+)/);
+    if (classMatch) {
+      const classNum = classMatch[1]; // "1", "2", etc
+      const subject = classMatch[2]; // "Statistics", "Mathematics", etc
 
       // Get the next sibling paragraph which should have the course number
       const nextP = p.nextElementSibling;
@@ -206,8 +274,60 @@ function extractClasses() {
           const idx = (parseInt(classNum) - 1) * 2;
           classNameMap.set(idx.toString(), className);
           console.log(`Map: Class ${classNum} (ctrl${idx}) → ${className}`);
+
+          // Store this as the last class name for subsequent alternates
+          lastClassName = className;
         }
       }
+    }
+
+    // Check for alternate labels: "Alternate X:"
+    const altMatch = text.match(/Alternate\s+(\d+):/);
+    if (altMatch && lastClassName) {
+      const altNum = altMatch[1];
+
+      // Get the next sibling paragraph which might have more info
+      const nextP = p.nextElementSibling;
+      if (nextP && nextP.tagName === 'P') {
+        const courseText = nextP.textContent;
+        // Check if this alternate is for a different course
+        const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
+
+        if (courseMatch) {
+          const courseNumber = courseMatch[1];
+          // Try to extract subject from the alternate's paragraph
+          const subjectMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]\s*(.+)/);
+          if (subjectMatch) {
+            // This alternate might be for a different class
+            // For now, we'll use the lastClassName as the base
+          }
+        }
+      }
+
+      // Find the row ID for this alternate
+      // Alternates are typically in divs with IDs like "altPanel-XXXXXXX"
+      const altPanel = p.closest('[id^="altPanel"]');
+      if (altPanel) {
+        const altPanelId = altPanel.id;
+        // Map the alt panel number to the class name
+        classNameMap.set(altPanelId, lastClassName);
+      }
+
+      // Also try to find by looking for row IDs in the alternate section
+      const parentDiv = p.closest('div');
+      if (parentDiv) {
+        const rows = parentDiv.querySelectorAll('tr[id]');
+        rows.forEach(row => {
+          const rowId = row.id;
+          // Extract the numeric ID from row IDs
+          const numMatch = rowId.match(/(\d+)/);
+          if (numMatch) {
+            classNameMap.set(numMatch[1], lastClassName);
+          }
+        });
+      }
+
+      console.log(`Map: Alternate ${altNum} → ${lastClassName}`);
     }
   });
 
@@ -287,8 +407,53 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Get class name from map using row ID
     const rowId = row.id || '';
-    const match = rowId.match(/ctrl(\d+)_sectionListView/);
-    let className = match ? classNameMap.get(match[1]) : null;
+    let className = null;
+
+    // Try multiple patterns to find the class name
+    // Pattern 1: ctrl0_sectionListView, ctrl2_sectionListView (main classes)
+    const mainMatch = rowId.match(/ctrl(\d+)_sectionListView/);
+    if (mainMatch) {
+      className = classNameMap.get(mainMatch[1]);
+    }
+
+    // Pattern 2: Try finding by numeric ID in the row ID (for alternates)
+    if (!className) {
+      const numericMatches = rowId.match(/\d+/g);
+      if (numericMatches) {
+        // Try each numeric part
+        for (const num of numericMatches) {
+          className = classNameMap.get(num);
+          if (className) break;
+        }
+      }
+    }
+
+    // Pattern 3: Look up the DOM tree to find the nearest class label
+    if (!className) {
+      let parent = row.parentElement;
+      let depth = 0;
+      while (parent && depth < 10) {
+        // Look for a preceding paragraph with class info
+        const prevP = parent.querySelector('p[id^="crsLabel"]');
+        if (prevP) {
+          const text = prevP.textContent;
+          // Try to extract from "Class X:" or "Alternate X:"
+          const classMatch = text.match(/(?:Class|Alternate)\s+\d+:\s*(.+)/);
+          if (classMatch) {
+            // Try to find this in our map by matching the text
+            for (const [key, value] of classNameMap.entries()) {
+              if (value && text.includes(value.replace(' ', ''))) {
+                className = value;
+                break;
+              }
+            }
+            if (className) break;
+          }
+        }
+        parent = parent.parentElement;
+        depth++;
+      }
+    }
 
     if (!className) {
       console.log(`No class found for row: ${rowId}`);
