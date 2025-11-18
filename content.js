@@ -177,24 +177,43 @@ function extractClasses() {
   const classNameMap = new Map();
 
   // Class names are in <p> tags with IDs like "crsLabel..."
-  // Find all paragraphs with "Class X:" pattern
+  // Find all paragraphs with "Class X:" OR "Alternate X:" pattern
   const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
   console.log(`Found ${allParagraphs.length} class label paragraphs`);
 
+  // DEBUG: Log all paragraph texts to see what we're finding
+  console.log('=== ALL PARAGRAPH TEXTS ===');
+  allParagraphs.forEach((p, i) => {
+    console.log(`[${i}] ${p.id}: ${p.textContent.substring(0, 60)}`);
+  });
+  console.log('=== END PARAGRAPH LIST ===');
+
+  let currentClassName = null; // Track the current class for alternatives
+  let currentClassIndex = 0; // Track overall index for ctrl mapping
+
   allParagraphs.forEach((p, index) => {
     const text = p.textContent;
-    const match = text.match(/Class\s+(\d+):\s+(.+)/);
 
-    if (match) {
-      const classNum = match[1]; // "1", "2", etc
+    // Match either "Class X:" or "Alternate X:"
+    const classMatch = text.match(/Class\s+(\d+):\s+(.+)/);
+    const alternateMatch = text.match(/Alternate\s+(\d+):\s+(.+)/);
+
+    if (classMatch || alternateMatch) {
+      const isMainClass = !!classMatch;
+      const match = classMatch || alternateMatch;
+      const itemNum = match[1]; // "1", "2", etc
       const subject = match[2]; // "Statistics", "Mathematics", etc
+
+      console.log(`Processing ${isMainClass ? 'Class' : 'Alternate'} ${itemNum}: ${subject}`);
 
       // Get the next sibling paragraph which should have the course number
       const nextP = p.nextElementSibling;
       if (nextP && nextP.tagName === 'P') {
         const courseText = nextP.textContent;
-        // Pattern: "20 - Introduction to..."
-        const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
+        console.log(`  Next sibling text: ${courseText.substring(0, 50)}`);
+
+        // Pattern: "20 - Introduction to..." OR "A - Leadership Laboratory"
+        const courseMatch = courseText.match(/^([A-Z]|\d{1,3}[A-Z]?)\s*[-–—]/);
 
         if (courseMatch) {
           const courseNumber = courseMatch[1];
@@ -202,11 +221,23 @@ function extractClasses() {
           const subjectCode = getSubjectCode(subject);
           const className = `${subjectCode} ${courseNumber}`;
 
-          // Map using indices 0, 2, 4, 6... (they skip even numbers)
-          const idx = (parseInt(classNum) - 1) * 2;
-          classNameMap.set(idx.toString(), className);
-          console.log(`Map: Class ${classNum} (ctrl${idx}) → ${className}`);
+          // If this is a main class, update current class name
+          if (isMainClass) {
+            currentClassName = className;
+          }
+
+          // Map using the current index (increments for each class/alternate)
+          // The pattern is: ctrl0, ctrl2, ctrl4, ctrl6, ctrl8, ctrl10...
+          const idx = currentClassIndex * 2;
+          classNameMap.set(idx.toString(), currentClassName || className);
+          console.log(`Map: ${isMainClass ? 'Class' : 'Alternate'} ${itemNum} (ctrl${idx}) → ${currentClassName || className}`);
+
+          currentClassIndex++;
+        } else {
+          console.log(`  ❌ Course number pattern didn't match: ${courseText.substring(0, 50)}`);
         }
+      } else {
+        console.log(`  ❌ Next sibling not found or not a <p> tag. Next: ${nextP?.tagName}`);
       }
     }
   });
@@ -552,10 +583,92 @@ function filterOpenSections(classes) {
   })).filter(cls => cls.sections.length > 0); // Remove classes with no valid sections
 }
 
+function findAllConflicts(planClasses, enrolledClasses) {
+  // Find all conflicts between Plan sections and Enrolled sections,
+  // as well as conflicts within Plan sections themselves
+  const conflicts = [];
+
+  // Check Plan vs Enrolled conflicts
+  planClasses.forEach(planClass => {
+    planClass.sections.forEach(planSec => {
+      enrolledClasses.forEach(enrolledClass => {
+        enrolledClass.sections.forEach(enrolledSec => {
+          if (hasTimeConflict(planSec, enrolledSec)) {
+            conflicts.push({
+              class1: planClass.name,
+              sec1: planSec,
+              class2: enrolledClass.name,
+              sec2: enrolledSec
+            });
+          }
+        });
+      });
+    });
+  });
+
+  // Check Plan vs Plan conflicts (different classes in plan)
+  for (let i = 0; i < planClasses.length; i++) {
+    for (let j = i + 1; j < planClasses.length; j++) {
+      const class1 = planClasses[i];
+      const class2 = planClasses[j];
+
+      class1.sections.forEach(sec1 => {
+        class2.sections.forEach(sec2 => {
+          if (hasTimeConflict(sec1, sec2)) {
+            conflicts.push({
+              class1: class1.name,
+              sec1: sec1,
+              class2: class2.name,
+              sec2: sec2
+            });
+          }
+        });
+      });
+    }
+  }
+
+  // Also check conflicts within the same Plan class (different sections)
+  planClasses.forEach(planClass => {
+    const sections = planClass.sections;
+    for (let i = 0; i < sections.length; i++) {
+      for (let j = i + 1; j < sections.length; j++) {
+        if (hasTimeConflict(sections[i], sections[j])) {
+          conflicts.push({
+            class1: planClass.name,
+            sec1: sections[i],
+            class2: planClass.name,
+            sec2: sections[j]
+          });
+        }
+      }
+    }
+  });
+
+  return conflicts;
+}
+
 function displayResults(data) {
   let html = '';
 
   const { enrolledClasses, planClasses } = data;
+
+  // DEBUG: Log what we're about to display
+  console.log('=== DISPLAY DEBUG ===');
+  console.log('Enrolled classes to display:', enrolledClasses.length);
+  enrolledClasses.forEach(cls => {
+    console.log(`  - ${cls.name}: ${cls.sections.length} sections`);
+    cls.sections.forEach(sec => {
+      console.log(`    - ${sec.type} ${sec.sectionNumber}: ${sec.schedule.days.join(',')} ${sec.schedule.startTime}-${sec.schedule.endTime}`);
+    });
+  });
+  console.log('Plan classes to display:', planClasses.length);
+  planClasses.forEach(cls => {
+    console.log(`  - ${cls.name}: ${cls.sections.length} sections`);
+    cls.sections.forEach(sec => {
+      console.log(`    - ${sec.type} ${sec.sectionNumber}: ${sec.schedule.days.join(',')} ${sec.schedule.startTime}-${sec.schedule.endTime} [${sec.status}]`);
+    });
+  });
+  console.log('=== END DISPLAY DEBUG ===');
 
   if (enrolledClasses.length === 0 && planClasses.length === 0) {
     html = '<div class="eh-status">❌ No classes found. Make sure you\'re on the Class Planner page.</div>';
@@ -587,7 +700,7 @@ function displayResults(data) {
     if (planClasses.length > 0) {
       const openPlanClasses = planClasses.map(cls => ({
         ...cls,
-        sections: cls.sections.filter(sec => sec.status === 'Open')
+        sections: cls.sections.filter(sec => sec.status && sec.status.startsWith('Open'))
       })).filter(cls => cls.sections.length > 0);
 
       if (openPlanClasses.length > 0) {
@@ -600,9 +713,13 @@ function displayResults(data) {
 
           cls.sections.forEach(sec => {
             const daysStr = sec.schedule.days.join(', ');
+            // Extract seat count from status like "Open42 of 160 Left"
+            const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+            const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]})` : '';
+
             html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
               ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN</span>
+              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN${seatCount}</span>
             </div>`;
           });
 
@@ -611,8 +728,29 @@ function displayResults(data) {
 
         html += '</div>';
 
-        // Find valid combinations from Plan that don't conflict with enrolled OR each other
+        // Find conflicts between Plan and Enrolled classes
         const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
+        const conflicts = findAllConflicts(openPlanClasses, enrolledClasses);
+
+        // Show conflicts if any exist
+        if (conflicts.length > 0) {
+          html += `<div class="eh-section" style="border-left-color: #ef4444;">
+            <div class="eh-section-title">⚠️ Time Conflicts Detected (${conflicts.length})</div>`;
+
+          conflicts.forEach(conflict => {
+            html += `<div style="font-size: 10px; color: #991b1b; padding: 4px 8px; background: #fee2e2; border-radius: 4px; margin-bottom: 4px;">
+              • ${conflict.class1} ${conflict.sec1.type} ${conflict.sec1.sectionNumber} conflicts with ${conflict.class2} ${conflict.sec2.type} ${conflict.sec2.sectionNumber}<br>
+              <span style="font-size: 9px; color: #7f1d1d; padding-left: 8px;">
+                ${conflict.sec1.schedule.days.join(',')} ${conflict.sec1.schedule.startTime}-${conflict.sec1.schedule.endTime} ⚡
+                ${conflict.sec2.schedule.days.join(',')} ${conflict.sec2.schedule.startTime}-${conflict.sec2.schedule.endTime}
+              </span>
+            </div>`;
+          });
+
+          html += '</div>';
+        }
+
+        // Find valid combinations from Plan that don't conflict with enrolled OR each other
         const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
 
         if (validCombos.length === 0) {
