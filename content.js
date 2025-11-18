@@ -663,75 +663,91 @@ function displayResults(data) {
       html += '</div>';
     }
 
-    // Show plan classes with open sections
+    // Show all plan classes (with all sections including alternates)
     if (planClasses.length > 0) {
-      const openPlanClasses = planClasses.map(cls => ({
-        ...cls,
-        sections: cls.sections.filter(sec => sec.status === 'Open')
-      })).filter(cls => cls.sections.length > 0);
+      html += `<div class="eh-section" style="border-left-color: #3b82f6;">
+        <div class="eh-section-title">📋 Plan Classes - ${planClasses.length} classes</div>
+        <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
+          All sections including alternates:
+        </div>`;
 
-      if (openPlanClasses.length > 0) {
-        html += `<div class="eh-section" style="border-left-color: #3b82f6;">
-          <div class="eh-section-title">📋 Plan (Open Sections) - ${openPlanClasses.length} classes</div>`;
+      planClasses.forEach(cls => {
+        const openSections = cls.sections.filter(sec => sec.status.includes('Open') || sec.status.includes('Left'));
+        const totalSections = cls.sections.length;
 
-        openPlanClasses.forEach(cls => {
-          html += `<div style="margin-bottom: 8px;">
-            <strong style="font-size: 11px;">${cls.name}</strong>`;
+        html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
+          <strong style="font-size: 11px; color: #1f2937;">${cls.name}</strong>
+          <span style="font-size: 9px; color: #6b7280; margin-left: 6px;">(${openSections.length} open of ${totalSections} sections)</span>
+          <div style="margin-top: 4px;">`;
 
-          cls.sections.forEach(sec => {
-            const daysStr = sec.schedule.days.join(', ');
-            html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
-              ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN</span>
+        cls.sections.forEach(sec => {
+          const daysStr = sec.schedule.days.join(', ');
+          const isOpen = sec.status.includes('Open') || sec.status.includes('Left');
+          const statusColor = isOpen ? '#10b981' : '#ef4444';
+          const statusBg = isOpen ? '#d1fae5' : '#fee2e2';
+
+          html += `<div class="eh-class" style="padding: 4px 0 4px 12px; font-size: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}</span>
+              <span style="background: ${statusBg}; color: ${statusColor}; padding: 2px 6px; border-radius: 3px; font-size: 9px; font-weight: 600;">
+                ${isOpen ? 'OPEN' : 'CLOSED'}
+              </span>
+            </div>
+          </div>`;
+        });
+
+        html += '</div></div>';
+      });
+
+      html += '</div>';
+    }
+
+    // Find valid combinations from Plan that don't conflict with enrolled OR each other
+    const openPlanClasses = planClasses.map(cls => ({
+      ...cls,
+      sections: cls.sections.filter(sec => sec.status.includes('Open') || sec.status.includes('Left'))
+    })).filter(cls => cls.sections.length > 0);
+
+    if (openPlanClasses.length > 0) {
+      const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
+      const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
+
+      if (validCombos.length === 0) {
+        html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free combinations found. All open Plan sections conflict with your enrolled classes or each other.</div>';
+      } else {
+        // Show valid enrollment combinations
+        html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
+          <div class="eh-section-title">🎯 Valid Enrollment Options (${validCombos.length})</div>
+          <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
+            These open sections don't conflict with your enrolled classes:
+          </div>`;
+
+        // Limit display to first 5 combinations
+        const displayLimit = Math.min(validCombos.length, 5);
+
+        for (let i = 0; i < displayLimit; i++) {
+          const combo = validCombos[i];
+          html += `<div style="margin-bottom: 10px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
+            <div style="font-weight: 600; font-size: 11px; margin-bottom: 4px; color: #8b5cf6;">Option ${i + 1}:</div>`;
+
+          combo.forEach(item => {
+            const sec = item.section;
+            const daysStr = sec.schedule.days.join(',');
+            html += `<div style="font-size: 10px; color: #374151; padding: 2px 0;">
+              • ${item.className} - ${sec.type} ${sec.sectionNumber} (${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime})
             </div>`;
           });
 
           html += '</div>';
-        });
+        }
+
+        if (validCombos.length > displayLimit) {
+          html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
+            + ${validCombos.length - displayLimit} more combinations available
+          </div>`;
+        }
 
         html += '</div>';
-
-        // Find valid combinations from Plan that don't conflict with enrolled OR each other
-        const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
-        const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
-
-        if (validCombos.length === 0) {
-          html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
-        } else {
-          // Show valid enrollment combinations
-          html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
-            <div class="eh-section-title">🎯 Valid Plan Enrollment Options (${validCombos.length})</div>
-            <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-              These Plan sections don't conflict with your enrolled classes or each other:
-            </div>`;
-
-          // Limit display to first 10 combinations
-          const displayLimit = Math.min(validCombos.length, 10);
-
-          for (let i = 0; i < displayLimit; i++) {
-            const combo = validCombos[i];
-            html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
-              <div style="font-weight: 600; font-size: 11px; margin-bottom: 4px; color: #8b5cf6;">Option ${i + 1}:</div>`;
-
-            combo.forEach(item => {
-              const sec = item.section;
-              const daysStr = sec.schedule.days.join(',');
-              html += `<div style="font-size: 10px; color: #374151; padding: 2px 0;">
-                • ${item.className} - ${sec.type} ${sec.sectionNumber} (${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime})
-              </div>`;
-            });
-
-            html += '</div>';
-          }
-
-          if (validCombos.length > displayLimit) {
-            html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
-              + ${validCombos.length - displayLimit} more combinations available
-            </div>`;
-          }
-
-          html += '</div>';
-        }
       }
     }
 
