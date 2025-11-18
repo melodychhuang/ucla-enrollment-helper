@@ -684,15 +684,12 @@ function displayResults(data) {
           const daysStr = sec.schedule.days.join(', ');
 
           // Parse status to get detailed information
+          // For PLAN classes, "Enrolled" status means this section is enrolled in another class
           let statusDisplay = '';
           let statusColor = '';
           let statusBg = '';
 
-          if (sec.status.includes('Enrolled')) {
-            statusDisplay = 'Enrolled';
-            statusColor = '#8b5cf6';
-            statusBg = '#ede9fe';
-          } else if (sec.status.includes('Waitlist')) {
+          if (sec.status.includes('Waitlist')) {
             // Extract waitlist count (e.g., "Waitlist5 of 10")
             const waitlistMatch = sec.status.match(/Waitlist\s*(\d+)/);
             const count = waitlistMatch ? waitlistMatch[1] : '?';
@@ -715,6 +712,12 @@ function displayResults(data) {
             statusDisplay = 'Full';
             statusColor = '#ef4444';
             statusBg = '#fee2e2';
+          } else if (sec.status.includes('Enrolled')) {
+            // This section is enrolled (possibly in another class)
+            // Show as unavailable for plan classes
+            statusDisplay = 'Unavailable';
+            statusColor = '#6b7280';
+            statusBg = '#f3f4f6';
           } else {
             statusDisplay = sec.status;
             statusColor = '#6b7280';
