@@ -304,6 +304,12 @@ function extractClasses() {
     // Alternates are always Plan sections (they're just alternatives)
     // Regular sections can be either Enrolled or Plan
     if (isInAlternatePanel) {
+      // Skip alternates for classes we're already enrolled in
+      if (enrolledMap.has(className)) {
+        console.log(`⊗ SKIPPING ALTERNATE for enrolled class: ${className} ${section.type} ${section.sectionNumber}`);
+        return;
+      }
+
       // Add to Plan (alternate options)
       if (!planMap.has(className)) {
         planMap.set(className, []);
@@ -739,47 +745,49 @@ function displayResults(data) {
           html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
         } else {
           // Sort combinations by total available seats (higher is better)
-          const rankedCombos = validCombos.map(combo => {
-            const totalSeats = combo.reduce((sum, item) => {
+          const rankedCombos = validCombos.map(comboData => {
+            const totalSeats = comboData.sections.reduce((sum, item) => {
               const seatInfo = item.section.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
               const availableSeats = seatInfo ? parseInt(seatInfo[1]) : 0;
               return sum + availableSeats;
             }, 0);
-            return { combo, totalSeats };
+            return { ...comboData, totalSeats };
           }).sort((a, b) => b.totalSeats - a.totalSeats);
 
           // Show valid enrollment combinations
           html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
             <div class="eh-section-title">🎯 Recommended Enrollment Plans (${validCombos.length})</div>
             <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-              Best alternative combinations ranked by availability. These don't conflict with your enrolled classes:
+              Distinct alternative combinations ranked by availability:
             </div>`;
 
           // Limit display to first 10 combinations
           const displayLimit = Math.min(rankedCombos.length, 10);
 
           for (let i = 0; i < displayLimit; i++) {
-            const { combo, totalSeats } = rankedCombos[i];
+            const { sections, alternateLabels, totalSeats } = rankedCombos[i];
+
+            // Build plan title with alternatives
+            const planTitle = alternateLabels.map(alt =>
+              `${alt.className} Alt ${alt.altNumber}`
+            ).join(' + ');
 
             html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                <div style="font-weight: 600; font-size: 11px; color: #8b5cf6;">Plan ${i + 1}</div>
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <div style="font-weight: 600; font-size: 11px; color: #8b5cf6;">Plan ${String.fromCharCode(65 + i)}: ${planTitle}</div>
                 <div style="font-size: 9px; color: #10b981; background: #d1fae5; padding: 2px 6px; border-radius: 3px;">
-                  ${totalSeats} seats available
+                  ${totalSeats} seats
                 </div>
               </div>`;
 
-            combo.forEach(item => {
+            sections.forEach(item => {
               const sec = item.section;
               const daysStr = sec.schedule.days.join(',');
               const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
-              const seatDisplay = seatInfo ? ` - ${seatInfo[1]} seats left` : '';
+              const seatDisplay = seatInfo ? ` - ${seatInfo[1]} seats` : '';
 
-              html += `<div style="font-size: 10px; color: #374151; padding: 2px 0;">
-                <strong>${item.className}</strong> ${sec.type} ${sec.sectionNumber}<br>
-                <span style="color: #6b7280; font-size: 9px; padding-left: 8px;">
-                  ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}${seatDisplay}
-                </span>
+              html += `<div style="font-size: 10px; color: #374151; padding: 2px 0; padding-left: 8px;">
+                <strong>${item.className}</strong> ${sec.type} ${sec.sectionNumber} <span style="color: #6b7280; font-size: 9px;">${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}${seatDisplay}</span>
               </div>`;
             });
 
@@ -828,14 +836,19 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
     // If class has only one section type (like LAB), just use those
     if (Object.keys(sectionsByType).length === 1) {
       const type = Object.keys(sectionsByType)[0];
-      sectionsByType[type].forEach(sec => {
-        schedules.push([{ className: cls.name, section: sec }]);
+      sectionsByType[type].forEach((sec, index) => {
+        schedules.push({
+          altNumber: index + 1,
+          sections: [{ className: cls.name, section: sec }]
+        });
       });
     } else {
       // Create all combinations of LEC + DIS (or other combinations)
       const lectures = sectionsByType['LEC'] || [];
       const discussions = sectionsByType['DIS'] || [];
       const labs = sectionsByType['LAB'] || [];
+
+      let altNumber = 1;
 
       // Generate LEC + DIS combinations
       lectures.forEach(lec => {
@@ -860,7 +873,10 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
             }
 
             if (!conflictsWithEnrolled) {
-              schedules.push(schedule);
+              schedules.push({
+                altNumber: altNumber++,
+                sections: schedule
+              });
             }
           }
         });
@@ -870,12 +886,13 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       if (labs.length > 0) {
         const existingSchedules = [...schedules];
         schedules.length = 0;
+        altNumber = 1;
 
         existingSchedules.forEach(baseSchedule => {
           labs.forEach(lab => {
             // Check if lab doesn't conflict with existing schedule
             let hasConflict = false;
-            for (const item of baseSchedule) {
+            for (const item of baseSchedule.sections) {
               if (hasTimeConflict(item.section, lab)) {
                 hasConflict = true;
                 break;
@@ -883,7 +900,10 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
             }
 
             if (!hasConflict) {
-              schedules.push([...baseSchedule, { className: cls.name, section: lab }]);
+              schedules.push({
+                altNumber: altNumber++,
+                sections: [...baseSchedule.sections, { className: cls.name, section: lab }]
+              });
             }
           });
         });
@@ -895,14 +915,14 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   });
 
   // Now combine schedules across classes
-  function generateCombinations(classIndex, currentCombination) {
+  function generateCombinations(classIndex, currentCombination, alternateLabels) {
     if (validCombinations.length >= MAX_COMBINATIONS) {
       return;
     }
 
     if (classIndex === classSchedules.length) {
       // Check if this combination is valid (no conflicts between classes)
-      const allSections = currentCombination.flatMap(schedule => schedule);
+      const allSections = currentCombination.flatMap(schedule => schedule.sections);
 
       let hasConflict = false;
       for (let i = 0; i < allSections.length; i++) {
@@ -918,7 +938,10 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       }
 
       if (!hasConflict) {
-        validCombinations.push(allSections);
+        validCombinations.push({
+          sections: allSections,
+          alternateLabels: [...alternateLabels]
+        });
       }
       return;
     }
@@ -932,12 +955,19 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       }
 
       currentCombination.push(schedule);
-      generateCombinations(classIndex + 1, currentCombination);
+      alternateLabels.push({
+        className: currentClassSchedules.className,
+        altNumber: schedule.altNumber
+      });
+
+      generateCombinations(classIndex + 1, currentCombination, alternateLabels);
+
       currentCombination.pop();
+      alternateLabels.pop();
     }
   }
 
-  generateCombinations(0, []);
+  generateCombinations(0, [], []);
   console.log(`Total valid plans found: ${validCombinations.length}`);
   return validCombinations;
 }
