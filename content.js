@@ -1086,11 +1086,13 @@ function findValidPlanCombinations(planClasses) {
       const allSections = currentCombination.flatMap(schedule => schedule.sections);
 
       let hasConflict = false;
+      let conflictDetail = '';
       for (let i = 0; i < allSections.length; i++) {
         for (let j = i + 1; j < allSections.length; j++) {
           if (allSections[i].className !== allSections[j].className) {
             if (hasTimeConflict(allSections[i].section, allSections[j].section)) {
               hasConflict = true;
+              conflictDetail = `${allSections[i].className} ${allSections[i].section.type} ${allSections[i].section.sectionNumber} conflicts with ${allSections[j].className} ${allSections[j].section.type} ${allSections[j].section.sectionNumber}`;
               break;
             }
           }
@@ -1103,6 +1105,12 @@ function findValidPlanCombinations(planClasses) {
           sections: allSections,
           alternateLabels: [...alternateLabels]
         });
+        if (validCombinations.length <= 3) {
+          console.log(`✅ Valid combination ${validCombinations.length}:`, alternateLabels.map(a => `${a.className} Alt${a.altNumber}`).join(', '));
+        }
+      } else if (validCombinations.length === 0) {
+        // Log first few conflicts to help debug
+        console.log(`❌ Conflict: ${conflictDetail}`);
       }
       return;
     }
