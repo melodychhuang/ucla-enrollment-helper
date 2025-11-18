@@ -502,10 +502,16 @@ function checkConflicts(classes) {
 
 function findValidCombinations(classes) {
   // Find all possible enrollment combinations without conflicts
+  const MAX_COMBINATIONS = 100; // Limit to prevent infinite loops
   const validCombinations = [];
 
   // Generate all possible section combinations
   function generateCombinations(classIndex, currentCombination) {
+    // Early exit if we've found enough combinations
+    if (validCombinations.length >= MAX_COMBINATIONS) {
+      return;
+    }
+
     if (classIndex === classes.length) {
       // Check if this combination has no conflicts
       if (!hasAnyCombinationConflict(currentCombination)) {
@@ -517,7 +523,12 @@ function findValidCombinations(classes) {
     const currentClass = classes[classIndex];
 
     // Try each section of the current class
-    currentClass.sections.forEach(section => {
+    for (const section of currentClass.sections) {
+      // Early exit if we've found enough combinations
+      if (validCombinations.length >= MAX_COMBINATIONS) {
+        break;
+      }
+
       currentCombination.push({
         className: currentClass.name,
         section: section
@@ -526,7 +537,7 @@ function findValidCombinations(classes) {
       generateCombinations(classIndex + 1, currentCombination);
 
       currentCombination.pop();
-    });
+    }
   }
 
   function hasAnyCombinationConflict(combination) {
@@ -666,9 +677,15 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   // 1. Don't conflict with enrolled sections
   // 2. Don't conflict with each other
 
+  const MAX_COMBINATIONS = 100; // Limit to prevent infinite loops
   const validCombinations = [];
 
   function generateCombinations(classIndex, currentCombination) {
+    // Early exit if we've found enough combinations
+    if (validCombinations.length >= MAX_COMBINATIONS) {
+      return;
+    }
+
     if (classIndex === planClasses.length) {
       // Check if this combination is valid
       const planSections = currentCombination.map(item => item.section);
@@ -699,7 +716,12 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
     const currentClass = planClasses[classIndex];
 
     // Try each section of the current plan class
-    currentClass.sections.forEach(section => {
+    for (const section of currentClass.sections) {
+      // Early exit if we've found enough combinations
+      if (validCombinations.length >= MAX_COMBINATIONS) {
+        break;
+      }
+
       currentCombination.push({
         className: currentClass.name,
         section: section
@@ -708,7 +730,7 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       generateCombinations(classIndex + 1, currentCombination);
 
       currentCombination.pop();
-    });
+    }
   }
 
   generateCombinations(0, []);
