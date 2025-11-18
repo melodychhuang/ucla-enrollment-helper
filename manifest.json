@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "UCLA Enrollment Helper",
-  "version": "3.10",
-  "description": "Real-time enrollment plan optimizer",
+  "version": "4.0",
+  "description": "Smart schedule optimizer with conflict detection",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": ["https://be.my.ucla.edu/*"],
   "content_scripts": [
