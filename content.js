@@ -682,15 +682,50 @@ function displayResults(data) {
 
         cls.sections.forEach(sec => {
           const daysStr = sec.schedule.days.join(', ');
-          const isOpen = sec.status.includes('Open') || sec.status.includes('Left');
-          const statusColor = isOpen ? '#10b981' : '#ef4444';
-          const statusBg = isOpen ? '#d1fae5' : '#fee2e2';
+
+          // Parse status to get detailed information
+          let statusDisplay = '';
+          let statusColor = '';
+          let statusBg = '';
+
+          if (sec.status.includes('Enrolled')) {
+            statusDisplay = 'Enrolled';
+            statusColor = '#8b5cf6';
+            statusBg = '#ede9fe';
+          } else if (sec.status.includes('Waitlist')) {
+            // Extract waitlist count (e.g., "Waitlist5 of 10")
+            const waitlistMatch = sec.status.match(/Waitlist\s*(\d+)/);
+            const count = waitlistMatch ? waitlistMatch[1] : '?';
+            statusDisplay = `Waitlist (${count})`;
+            statusColor = '#d97706';
+            statusBg = '#fef3c7';
+          } else if (sec.status.includes('Open') || sec.status.includes('Left')) {
+            // Extract open spots (e.g., "Open38 of 160 Left")
+            const openMatch = sec.status.match(/Open\s*(\d+)\s*of\s*(\d+)/);
+            if (openMatch) {
+              statusDisplay = `${openMatch[1]} left`;
+              statusColor = '#10b981';
+              statusBg = '#d1fae5';
+            } else {
+              statusDisplay = 'Open';
+              statusColor = '#10b981';
+              statusBg = '#d1fae5';
+            }
+          } else if (sec.status.includes('Closed') || sec.status.includes('Full')) {
+            statusDisplay = 'Full';
+            statusColor = '#ef4444';
+            statusBg = '#fee2e2';
+          } else {
+            statusDisplay = sec.status;
+            statusColor = '#6b7280';
+            statusBg = '#f3f4f6';
+          }
 
           html += `<div class="eh-class" style="padding: 4px 0 4px 12px; font-size: 10px;">
             <div style="display: flex; justify-content: space-between; align-items: center;">
               <span>${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}</span>
               <span style="background: ${statusBg}; color: ${statusColor}; padding: 2px 6px; border-radius: 3px; font-size: 9px; font-weight: 600;">
-                ${isOpen ? 'OPEN' : 'CLOSED'}
+                ${statusDisplay}
               </span>
             </div>
           </div>`;
