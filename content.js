@@ -298,16 +298,24 @@ function extractClasses() {
     // Check if this row is within an alternate panel
     const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
 
-    // Check if this is enrolled (has icon-ok) or plan (no icon-ok)
-    const isEnrolled = row.querySelector('.icon-ok') !== null;
+    // Check if this is enrolled (has icon-ok) AND NOT in an alternate panel
+    const hasEnrollIcon = row.querySelector('.icon-ok') !== null;
+    const isEnrolled = hasEnrollIcon && !isInAlternatePanel;
 
     if (isEnrolled) {
       // Add to Study List (enrolled) - these are current enrollments
+      // Create a unique key to avoid duplicates
+      const sectionKey = `${section.type}-${section.sectionNumber}`;
+
       if (!enrolledMap.has(className)) {
-        enrolledMap.set(className, []);
+        enrolledMap.set(className, new Map());
       }
-      enrolledMap.get(className).push(section);
-      console.log(`✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
+
+      const classEnrolled = enrolledMap.get(className);
+      if (!classEnrolled.has(sectionKey)) {
+        classEnrolled.set(sectionKey, section);
+        console.log(`✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
+      }
 
       // ALSO add to Plan (so we can consider swapping them for alternates)
       if (!planMap.has(className)) {
@@ -315,7 +323,7 @@ function extractClasses() {
       }
       planMap.get(className).push(section);
     } else if (isInAlternatePanel) {
-      // Add to Plan (alternate options) - don't skip even if enrolled
+      // Add to Plan (alternate options)
       if (!planMap.has(className)) {
         planMap.set(className, []);
       }
@@ -331,8 +339,9 @@ function extractClasses() {
     }
   });
 
-  // Convert maps to arrays
-  enrolledMap.forEach((sections, className) => {
+  // Convert maps to arrays (for enrolled, convert Map of Maps to array)
+  enrolledMap.forEach((sectionsMap, className) => {
+    const sections = Array.from(sectionsMap.values());
     enrolledClasses.push({ name: className, sections, type: 'enrolled' });
   });
 
@@ -372,8 +381,9 @@ function extractSectionFromRow(row, classNameMap) {
     let className = null;
     let matchPattern = '';
 
-    // Pattern 1: Regular class rows (ctrl0_sectionListView, ctrl2_sectionListView, etc.)
-    const ctrlMatch = rowId.match(/ctrl(\d+)_sectionListView/);
+    // Pattern 1: Extract the FIRST ctrl number after courseListView_ (this is the actual class)
+    // This handles both regular rows and alternate rows correctly
+    const ctrlMatch = rowId.match(/courseListView_ctrl(\d+)/);
     if (ctrlMatch) {
       className = classNameMap.get(ctrlMatch[1]);
       matchPattern = `Pattern 1 (ctrl${ctrlMatch[1]})`;
@@ -743,18 +753,12 @@ function displayResults(data) {
       html += '</div>';
     }
 
-    // Show plan classes with open sections (including alternates)
+    // Show plan classes (including all alternates regardless of status)
     if (planClasses.length > 0) {
-      const openPlanClasses = planClasses.map(cls => ({
-        ...cls,
-        sections: cls.sections.filter(sec => sec.status && sec.status.startsWith('Open'))
-      })).filter(cls => cls.sections.length > 0);
+      html += `<div class="eh-section" style="border-left-color: #3b82f6;">
+        <div class="eh-section-title">📋 Plan (All Sections) - ${planClasses.length} classes</div>`;
 
-      if (openPlanClasses.length > 0) {
-        html += `<div class="eh-section" style="border-left-color: #3b82f6;">
-          <div class="eh-section-title">📋 Plan (Open Sections) - ${openPlanClasses.length} classes</div>`;
-
-        openPlanClasses.forEach(cls => {
+      planClasses.forEach(cls => {
           html += `<div style="margin-bottom: 8px;">
             <strong style="font-size: 11px;">${cls.name}</strong>`;
 
@@ -764,9 +768,23 @@ function displayResults(data) {
             const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
             const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]})` : '';
 
+            // Determine status color and label
+            let statusColor = '#6b7280';
+            let statusLabel = sec.status || 'Unknown';
+            if (sec.status && sec.status.startsWith('Open')) {
+              statusColor = '#10b981';
+              statusLabel = `OPEN${seatCount}`;
+            } else if (sec.status && sec.status.includes('Closed')) {
+              statusColor = '#ef4444';
+              statusLabel = 'CLOSED';
+            } else if (sec.status && sec.status.includes('Waitlist')) {
+              statusColor = '#f59e0b';
+              statusLabel = 'WAITLIST';
+            }
+
             html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
               ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN${seatCount}</span>
+              <span style="background: ${statusColor}; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">${statusLabel}</span>
             </div>`;
           });
 
@@ -777,7 +795,7 @@ function displayResults(data) {
 
         // Find valid combinations from Plan that don't conflict with enrolled OR each other
         const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
-        const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
+        const validCombos = findValidPlanCombinations(planClasses, enrolledSections);
 
         console.log(`Found ${validCombos.length} valid non-conflicting combinations`);
 
@@ -842,7 +860,6 @@ function displayResults(data) {
 
           html += '</div>';
         }
-      }
     }
 
     html += '<div class="eh-status" style="background: #dbeafe; color: #1e40af;">🔄 Auto-refreshing...</div>';
