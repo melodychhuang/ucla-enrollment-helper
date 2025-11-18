@@ -3,7 +3,7 @@ console.log('UCLA Enrollment Helper: Loaded');
 const REFRESH_RATE = 1000;
 let monitoring = false;
 let monitorInterval = null;
-let dropdownsExpanded = false; // Track if we've already expanded dropdowns
+let alternatesExpanded = false; // Track if we've already expanded alternates
 
 setTimeout(init, 2000);
 
@@ -130,8 +130,8 @@ function toggleMonitoring() {
     btn.textContent = 'Start Monitor';
     btn.classList.remove('eh-btn-stop');
     updateContent('<div class="eh-status">Monitoring stopped</div>');
-    // Reset dropdown flag in case user wants to restart
-    dropdownsExpanded = false;
+    // Reset alternates flag in case user wants to restart
+    alternatesExpanded = false;
   } else {
     monitoring = true;
     btn.textContent = 'Stop Monitor';
@@ -141,81 +141,56 @@ function toggleMonitoring() {
   }
 }
 
-function expandAllDropdowns() {
+async function expandAllAlternates() {
   // Only expand once, then stop checking
-  if (dropdownsExpanded) {
-    console.log('Dropdowns already expanded, skipping...');
-    return true;
+  if (alternatesExpanded) {
+    console.log('Alternates already expanded, skipping...');
+    return;
   }
 
-  console.log('=== EXPANDING DROPDOWNS ===');
+  console.log('=== EXPANDING ALTERNATES ===');
 
-  // Find all potential dropdown/collapse triggers
-  // UCLA class planner uses various patterns for collapsible sections
-  const selectors = [
-    'button[aria-expanded="false"]',
-    'a[aria-expanded="false"]',
-    '[data-toggle="collapse"]',
-    '.collapse-toggle:not(.expanded)',
-    'button.accordion-button.collapsed',
-    '[class*="collapse"]:not([class*="show"])',
-    'button[class*="expand"]',
-    'a[class*="expand"]'
-  ];
+  // Find all alternate toggle buttons (id starts with "altTog")
+  const altButtons = Array.from(document.querySelectorAll('button[id^="altTog"]'));
+  console.log(`Found ${altButtons.length} alternate toggle buttons`);
 
   let expandedCount = 0;
 
-  // Try each selector
-  selectors.forEach(selector => {
-    try {
-      const elements = document.querySelectorAll(selector);
-      console.log(`Found ${elements.length} elements matching: ${selector}`);
-
-      elements.forEach(el => {
-        // Check if it's actually collapsed
-        const isCollapsed =
-          el.getAttribute('aria-expanded') === 'false' ||
-          el.classList.contains('collapsed') ||
-          !el.classList.contains('show');
-
-        if (isCollapsed) {
-          console.log(`Clicking to expand:`, el);
-          el.click();
-          expandedCount++;
-        }
-      });
-    } catch (e) {
-      console.log(`Error with selector ${selector}:`, e);
+  for (const btn of altButtons) {
+    // Check if button is showing "+" icon (collapsed)
+    const plusIcon = btn.querySelector('.icon-plus');
+    if (plusIcon) {
+      console.log(`Expanding alternates: ${btn.id}`);
+      btn.click();
+      expandedCount++;
+      // Wait a bit for the alternates to expand
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
-  });
+  }
 
-  console.log(`Expanded ${expandedCount} dropdowns`);
+  console.log(`Expanded ${expandedCount} alternate sections`);
 
-  // Verify all are now expanded
+  // Verify all are now expanded and set flag
   setTimeout(() => {
-    const stillCollapsed = document.querySelectorAll('[aria-expanded="false"]');
+    const stillCollapsed = document.querySelectorAll('button[id^="altTog"] .icon-plus');
     if (stillCollapsed.length === 0) {
-      console.log('✓ All dropdowns verified as expanded');
-      dropdownsExpanded = true; // Set flag to stop checking
+      console.log('✓ All alternates verified as expanded');
+      alternatesExpanded = true; // Set flag to stop checking
     } else {
-      console.log(`⚠ Still ${stillCollapsed.length} collapsed elements remaining`);
-      // Try one more time after a delay
-      setTimeout(() => {
-        dropdownsExpanded = true; // Stop after second attempt
-      }, 500);
+      console.log(`⚠ Still ${stillCollapsed.length} collapsed alternates remaining`);
+      // Set flag anyway after one attempt
+      alternatesExpanded = true;
     }
   }, 500);
-
-  return expandedCount > 0;
 }
 
-function runAnalysis() {
+async function runAnalysis() {
   console.log('=== RUNNING ANALYSIS ===');
 
-  // First, expand all dropdowns (only once)
-  expandAllDropdowns();
+  // First, expand all alternates (only once)
+  await expandAllAlternates();
 
-  // Extract classes (will work better with expanded dropdowns)
+  // Extract classes (will work better with expanded alternates)
   const classes = extractClasses();
   console.log('Extracted classes:', classes);
   displayResults(classes);
@@ -253,24 +228,29 @@ function extractClasses() {
   const classNameMap = new Map();
 
   // Class names are in <p> tags with IDs like "crsLabel..."
-  // Find all paragraphs with "Class X:" pattern
+  // Find all paragraphs with "Class X:" or "Alternate X:" pattern
   const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
   console.log(`Found ${allParagraphs.length} class label paragraphs`);
 
   allParagraphs.forEach((p, index) => {
     const text = p.textContent;
-    const match = text.match(/Class\s+(\d+):\s+(.+)/);
+
+    // Match both "Class X:" and "Alternate X:"
+    const classMatch = text.match(/Class\s+(\d+):\s+(.+)/);
+    const altMatch = text.match(/Alternate\s+(\d+):\s+(.+)/);
+    const match = classMatch || altMatch;
 
     if (match) {
-      const classNum = match[1]; // "1", "2", etc
+      const itemNum = match[1]; // "1", "2", etc
       const subject = match[2]; // "Statistics", "Mathematics", etc
 
       // Get the next sibling paragraph which should have the course number
       const nextP = p.nextElementSibling;
       if (nextP && nextP.tagName === 'P') {
         const courseText = nextP.textContent;
-        // Pattern: "20 - Introduction to..."
-        const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
+        // Pattern: "20 - Introduction to..." or "A - Course Name" or just "A"
+        // Match either numbers (20, 32B) or standalone letters (A, M)
+        const courseMatch = courseText.match(/^([A-Z]|\d{1,3}[A-Z]?)\s*[-–—]/);
 
         if (courseMatch) {
           const courseNumber = courseMatch[1];
@@ -278,10 +258,19 @@ function extractClasses() {
           const subjectCode = getSubjectCode(subject);
           const className = `${subjectCode} ${courseNumber}`;
 
-          // Map using indices 0, 2, 4, 6... (they skip even numbers)
-          const idx = (parseInt(classNum) - 1) * 2;
-          classNameMap.set(idx.toString(), className);
-          console.log(`Map: Class ${classNum} (ctrl${idx}) → ${className}`);
+          // For alternates, we need to find the row ID differently
+          // Look for the parent container's ID or the row ID
+          const rowId = p.id.replace('crsLabel', '');
+          classNameMap.set(rowId, className);
+
+          if (altMatch) {
+            console.log(`Map: Alternate ${itemNum} (${rowId}) → ${className}`);
+          } else {
+            // Also map using indices 0, 2, 4, 6... for regular classes
+            const idx = (parseInt(itemNum) - 1) * 2;
+            classNameMap.set(idx.toString(), className);
+            console.log(`Map: Class ${itemNum} (ctrl${idx}) → ${className}`);
+          }
         }
       }
     }
@@ -306,10 +295,22 @@ function extractClasses() {
 
     const { className, section } = sectionData;
 
+    // Check if this row is within an alternate panel
+    const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
+
     // Check if this is enrolled (has icon-ok) or plan (no icon-ok)
     const isEnrolled = row.querySelector('.icon-ok') !== null;
 
-    if (isEnrolled) {
+    // Alternates are always Plan sections (they're just alternatives)
+    // Regular sections can be either Enrolled or Plan
+    if (isInAlternatePanel) {
+      // Add to Plan (alternate options)
+      if (!planMap.has(className)) {
+        planMap.set(className, []);
+      }
+      planMap.get(className).push(section);
+      console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+    } else if (isEnrolled) {
       // Add to Study List (enrolled)
       if (!enrolledMap.has(className)) {
         enrolledMap.set(className, []);
@@ -360,8 +361,34 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Get class name from map using row ID
     const rowId = row.id || '';
-    const match = rowId.match(/ctrl(\d+)_sectionListView/);
-    let className = match ? classNameMap.get(match[1]) : null;
+
+    // Try to extract class name using different patterns
+    let className = null;
+
+    // Pattern 1: Regular class rows (ctrl0_sectionListView, ctrl2_sectionListView, etc.)
+    const ctrlMatch = rowId.match(/ctrl(\d+)_sectionListView/);
+    if (ctrlMatch) {
+      className = classNameMap.get(ctrlMatch[1]);
+    }
+
+    // Pattern 2: Alternate rows might have a different ID pattern
+    // Try to find the class ID from the row ID by extracting the numeric portion
+    if (!className) {
+      // Extract numeric ID (e.g., "8817774" from the row)
+      const numericMatch = rowId.match(/(\d+)/);
+      if (numericMatch) {
+        className = classNameMap.get(numericMatch[1]);
+      }
+    }
+
+    // Pattern 3: Look up in parent elements for the class label
+    if (!className) {
+      const parentRow = row.closest('table')?.querySelector('p[id^="crsLabel"]');
+      if (parentRow) {
+        const labelId = parentRow.id.replace('crsLabel', '');
+        className = classNameMap.get(labelId);
+      }
+    }
 
     if (!className) {
       console.log(`No class found for row: ${rowId}`);
