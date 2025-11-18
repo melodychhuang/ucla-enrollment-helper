@@ -160,35 +160,29 @@ function expandAlternates(callback) {
     return;
   }
 
-  // Click each toggle button to expand alternates
-  let expanded = 0;
-  toggleButtons.forEach((btn, index) => {
-    console.log(`Expanding alternates: ${btn.id}`);
-
-    // Check if already expanded
+  // Check which buttons need to be expanded
+  const buttonsToExpand = [];
+  toggleButtons.forEach(btn => {
     const isExpanded = btn.getAttribute('aria-expanded') === 'true';
-
     if (!isExpanded) {
-      btn.click();
-    }
-
-    expanded++;
-
-    // After expanding the last button, wait a bit for content to load, then callback
-    if (expanded === toggleButtons.length) {
-      setTimeout(callback, 300); // Wait 300ms for content to load
+      buttonsToExpand.push(btn);
     }
   });
 
-  // If all were already expanded, proceed immediately
-  if (expanded === toggleButtons.length && toggleButtons.length > 0) {
-    const allExpanded = Array.from(toggleButtons).every(btn =>
-      btn.getAttribute('aria-expanded') === 'true'
-    );
-    if (allExpanded) {
-      callback();
-    }
+  // If all are already expanded, proceed immediately
+  if (buttonsToExpand.length === 0) {
+    callback();
+    return;
   }
+
+  // Expand the buttons that aren't expanded yet
+  buttonsToExpand.forEach((btn, index) => {
+    console.log(`Expanding alternates: ${btn.id}`);
+    btn.click();
+  });
+
+  // Wait for content to load after expanding, then callback
+  setTimeout(callback, 500); // Wait 500ms for content to load
 }
 
 function getSubjectCode(subjectName) {
