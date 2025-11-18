@@ -323,12 +323,29 @@ function extractClasses() {
       }
       planMap.get(className).push(section);
     } else if (isInAlternatePanel) {
-      // Add to Plan (alternate options)
-      if (!planMap.has(className)) {
-        planMap.set(className, []);
+      // Find the parent class this alternate belongs to
+      const parentContainer = row.closest('div[id^="ctl00_MainContent_planClassListView_courseListView_ctrl"]');
+      let parentClassName = null;
+
+      if (parentContainer) {
+        // Extract the ctrl number that comes RIGHT AFTER courseListView_
+        const parentMatch = parentContainer.id.match(/courseListView_ctrl(\d+)/);
+        if (parentMatch) {
+          parentClassName = classNameMap.get(parentMatch[1]);
+          console.log(`🔍 Found parent container for alternate: ctrl${parentMatch[1]} = ${parentClassName}`);
+        }
       }
-      planMap.get(className).push(section);
-      console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+
+      // Only add if it's the same class as the parent (skip different course alternates like A 10 for ECON 1)
+      if (parentClassName && className === parentClassName) {
+        if (!planMap.has(className)) {
+          planMap.set(className, []);
+        }
+        planMap.get(className).push(section);
+        console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+      } else {
+        console.log(`⊗ SKIPPED ALTERNATE (different class): ${className} (extracted) is not same as ${parentClassName} (parent) - SKIPPING`);
+      }
     } else {
       // Add to Plan (available alternatives)
       if (!planMap.has(className)) {
