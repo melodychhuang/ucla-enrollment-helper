@@ -733,38 +733,62 @@ function displayResults(data) {
         const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
         const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
 
+        console.log(`Found ${validCombos.length} valid non-conflicting combinations`);
+
         if (validCombos.length === 0) {
           html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
         } else {
+          // Sort combinations by total available seats (higher is better)
+          const rankedCombos = validCombos.map(combo => {
+            const totalSeats = combo.reduce((sum, item) => {
+              const seatInfo = item.section.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+              const availableSeats = seatInfo ? parseInt(seatInfo[1]) : 0;
+              return sum + availableSeats;
+            }, 0);
+            return { combo, totalSeats };
+          }).sort((a, b) => b.totalSeats - a.totalSeats);
+
           // Show valid enrollment combinations
           html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
-            <div class="eh-section-title">🎯 Valid Plan Enrollment Options (${validCombos.length})</div>
+            <div class="eh-section-title">🎯 Recommended Enrollment Plans (${validCombos.length})</div>
             <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-              These Plan sections don't conflict with your enrolled classes or each other:
+              Best alternative combinations ranked by availability. These don't conflict with your enrolled classes:
             </div>`;
 
           // Limit display to first 10 combinations
-          const displayLimit = Math.min(validCombos.length, 10);
+          const displayLimit = Math.min(rankedCombos.length, 10);
 
           for (let i = 0; i < displayLimit; i++) {
-            const combo = validCombos[i];
+            const { combo, totalSeats } = rankedCombos[i];
+
             html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
-              <div style="font-weight: 600; font-size: 11px; margin-bottom: 4px; color: #8b5cf6;">Option ${i + 1}:</div>`;
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                <div style="font-weight: 600; font-size: 11px; color: #8b5cf6;">Plan ${i + 1}</div>
+                <div style="font-size: 9px; color: #10b981; background: #d1fae5; padding: 2px 6px; border-radius: 3px;">
+                  ${totalSeats} seats available
+                </div>
+              </div>`;
 
             combo.forEach(item => {
               const sec = item.section;
               const daysStr = sec.schedule.days.join(',');
+              const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+              const seatDisplay = seatInfo ? ` - ${seatInfo[1]} seats left` : '';
+
               html += `<div style="font-size: 10px; color: #374151; padding: 2px 0;">
-                • ${item.className} - ${sec.type} ${sec.sectionNumber} (${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime})
+                <strong>${item.className}</strong> ${sec.type} ${sec.sectionNumber}<br>
+                <span style="color: #6b7280; font-size: 9px; padding-left: 8px;">
+                  ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}${seatDisplay}
+                </span>
               </div>`;
             });
 
             html += '</div>';
           }
 
-          if (validCombos.length > displayLimit) {
+          if (rankedCombos.length > displayLimit) {
             html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
-              + ${validCombos.length - displayLimit} more combinations available
+              + ${rankedCombos.length - displayLimit} more plans available
             </div>`;
           }
 
