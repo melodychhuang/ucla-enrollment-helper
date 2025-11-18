@@ -138,11 +138,38 @@ function toggleMonitoring() {
   }
 }
 
-function runAnalysis() {
+async function runAnalysis() {
   console.log('=== RUNNING ANALYSIS ===');
+
+  // Expand all Plan sections first so we can see them
+  await expandAllAlternates();
+
   const classes = extractClasses();
   console.log('Extracted classes:', classes);
   displayResults(classes);
+}
+
+async function expandAllAlternates() {
+  // Find all "Show Alternates" buttons and click them to expand Plan sections
+  const buttons = document.querySelectorAll('button[id^="altTog"]');
+  console.log(`Found ${buttons.length} alternate toggle buttons`);
+
+  for (const button of buttons) {
+    const buttonText = button.textContent.trim();
+
+    // Only click if it says "Show" (not "Hide")
+    if (buttonText.includes('Show')) {
+      console.log(`Clicking: ${button.id}`);
+      button.click();
+
+      // Wait a bit for the content to expand
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+
+  // Wait a bit longer for all content to be fully rendered
+  await new Promise(resolve => setTimeout(resolve, 200));
+  console.log('All alternates expanded');
 }
 
 function getSubjectCode(subjectName) {
