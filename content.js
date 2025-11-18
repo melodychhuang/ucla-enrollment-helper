@@ -807,64 +807,138 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   // Find combinations of Plan sections that:
   // 1. Don't conflict with enrolled sections
   // 2. Don't conflict with each other
+  // 3. Include all required section types (LEC + DIS) for each class
 
-  const MAX_COMBINATIONS = 100; // Limit to prevent infinite loops
+  const MAX_COMBINATIONS = 100;
   const validCombinations = [];
 
+  // First, for each class, find all valid complete schedules (LEC + DIS combinations)
+  const classSchedules = planClasses.map(cls => {
+    const schedules = [];
+
+    // Group sections by type
+    const sectionsByType = {};
+    cls.sections.forEach(sec => {
+      if (!sectionsByType[sec.type]) {
+        sectionsByType[sec.type] = [];
+      }
+      sectionsByType[sec.type].push(sec);
+    });
+
+    // If class has only one section type (like LAB), just use those
+    if (Object.keys(sectionsByType).length === 1) {
+      const type = Object.keys(sectionsByType)[0];
+      sectionsByType[type].forEach(sec => {
+        schedules.push([{ className: cls.name, section: sec }]);
+      });
+    } else {
+      // Create all combinations of LEC + DIS (or other combinations)
+      const lectures = sectionsByType['LEC'] || [];
+      const discussions = sectionsByType['DIS'] || [];
+      const labs = sectionsByType['LAB'] || [];
+
+      // Generate LEC + DIS combinations
+      lectures.forEach(lec => {
+        discussions.forEach(dis => {
+          // Check if LEC and DIS don't conflict with each other
+          if (!hasTimeConflict(lec, dis)) {
+            const schedule = [
+              { className: cls.name, section: lec },
+              { className: cls.name, section: dis }
+            ];
+
+            // Check if this schedule conflicts with enrolled sections
+            let conflictsWithEnrolled = false;
+            for (const item of schedule) {
+              for (const enrolledSec of enrolledSections) {
+                if (hasTimeConflict(item.section, enrolledSec)) {
+                  conflictsWithEnrolled = true;
+                  break;
+                }
+              }
+              if (conflictsWithEnrolled) break;
+            }
+
+            if (!conflictsWithEnrolled) {
+              schedules.push(schedule);
+            }
+          }
+        });
+      });
+
+      // If we have labs too, add them to combinations
+      if (labs.length > 0) {
+        const existingSchedules = [...schedules];
+        schedules.length = 0;
+
+        existingSchedules.forEach(baseSchedule => {
+          labs.forEach(lab => {
+            // Check if lab doesn't conflict with existing schedule
+            let hasConflict = false;
+            for (const item of baseSchedule) {
+              if (hasTimeConflict(item.section, lab)) {
+                hasConflict = true;
+                break;
+              }
+            }
+
+            if (!hasConflict) {
+              schedules.push([...baseSchedule, { className: cls.name, section: lab }]);
+            }
+          });
+        });
+      }
+    }
+
+    console.log(`${cls.name}: Found ${schedules.length} valid complete schedules`);
+    return { className: cls.name, schedules };
+  });
+
+  // Now combine schedules across classes
   function generateCombinations(classIndex, currentCombination) {
-    // Early exit if we've found enough combinations
     if (validCombinations.length >= MAX_COMBINATIONS) {
       return;
     }
 
-    if (classIndex === planClasses.length) {
-      // Check if this combination is valid
-      const planSections = currentCombination.map(item => item.section);
+    if (classIndex === classSchedules.length) {
+      // Check if this combination is valid (no conflicts between classes)
+      const allSections = currentCombination.flatMap(schedule => schedule);
 
-      // Check conflicts with enrolled sections
-      for (const planSec of planSections) {
-        for (const enrolledSec of enrolledSections) {
-          if (hasTimeConflict(planSec, enrolledSec)) {
-            return; // Invalid - conflicts with enrolled
+      let hasConflict = false;
+      for (let i = 0; i < allSections.length; i++) {
+        for (let j = i + 1; j < allSections.length; j++) {
+          if (allSections[i].className !== allSections[j].className) {
+            if (hasTimeConflict(allSections[i].section, allSections[j].section)) {
+              hasConflict = true;
+              break;
+            }
           }
         }
+        if (hasConflict) break;
       }
 
-      // Check conflicts within plan sections
-      for (let i = 0; i < planSections.length; i++) {
-        for (let j = i + 1; j < planSections.length; j++) {
-          if (hasTimeConflict(planSections[i], planSections[j])) {
-            return; // Invalid - plan sections conflict with each other
-          }
-        }
+      if (!hasConflict) {
+        validCombinations.push(allSections);
       }
-
-      // Valid combination!
-      validCombinations.push([...currentCombination]);
       return;
     }
 
-    const currentClass = planClasses[classIndex];
+    const currentClassSchedules = classSchedules[classIndex];
 
-    // Try each section of the current plan class
-    for (const section of currentClass.sections) {
-      // Early exit if we've found enough combinations
+    // Try each valid schedule for this class
+    for (const schedule of currentClassSchedules.schedules) {
       if (validCombinations.length >= MAX_COMBINATIONS) {
         break;
       }
 
-      currentCombination.push({
-        className: currentClass.name,
-        section: section
-      });
-
+      currentCombination.push(schedule);
       generateCombinations(classIndex + 1, currentCombination);
-
       currentCombination.pop();
     }
   }
 
   generateCombinations(0, []);
+  console.log(`Total valid plans found: ${validCombinations.length}`);
   return validCombinations;
 }
 
