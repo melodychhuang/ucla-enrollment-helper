@@ -183,7 +183,14 @@ function getSubjectCode(subjectName) {
     // Add more as needed
   };
 
-  return subjectMap[subjectName] || subjectName.substring(0, 1).toUpperCase();
+  // Return the mapped code, or if not found, use the first word
+  if (subjectMap[subjectName]) {
+    return subjectMap[subjectName];
+  }
+
+  // For unmapped subjects, try to use first word or first letter
+  const firstWord = subjectName.split(' ')[0];
+  return firstWord.length > 3 ? firstWord.toUpperCase() : subjectName.substring(0, 1).toUpperCase();
 }
 
 function extractClasses() {
@@ -218,8 +225,9 @@ function extractClasses() {
       const nextP = p.nextElementSibling;
       if (nextP && nextP.tagName === 'P') {
         const courseText = nextP.textContent;
-        // Pattern: "20 - Introduction to..."
-        const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
+        // Pattern: "20 - Introduction to..." or "A - Course Name" or just "A"
+        // Match either numbers (20, 32B) or standalone letters (A, M)
+        const courseMatch = courseText.match(/^([A-Z]|\d{1,3}[A-Z]?)\s*[-–—]/);
 
         if (courseMatch) {
           const courseNumber = courseMatch[1];
@@ -264,10 +272,22 @@ function extractClasses() {
 
     const { className, section } = sectionData;
 
+    // Check if this row is within an alternate panel
+    const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
+
     // Check if this is enrolled (has icon-ok) or plan (no icon-ok)
     const isEnrolled = row.querySelector('.icon-ok') !== null;
 
-    if (isEnrolled) {
+    // Alternates are always Plan sections (they're just alternatives)
+    // Regular sections can be either Enrolled or Plan
+    if (isInAlternatePanel) {
+      // Add to Plan (alternate options)
+      if (!planMap.has(className)) {
+        planMap.set(className, []);
+      }
+      planMap.get(className).push(section);
+      console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+    } else if (isEnrolled) {
       // Add to Study List (enrolled)
       if (!enrolledMap.has(className)) {
         enrolledMap.set(className, []);
