@@ -885,9 +885,47 @@ function displayResults(data) {
             const isOriginal = numSwaps === 0;
             const planLabel = isOriginal ? ' 🌟 ORIGINAL' : '';
 
-            html += `<div style="margin-bottom: 8px; padding: 6px 8px; background: white; border-radius: 4px; border: 1px solid ${isOriginal ? '#10b981' : '#e5e7eb'};">
-              <div style="font-weight: 600; font-size: 11px; color: #8b5cf6;">Plan ${String.fromCharCode(65 + i)}${planLabel}: ${planTitle}</div>
-            </div>`;
+            html += `<div style="margin-bottom: 10px; padding: 8px; background: white; border-radius: 4px; border: 1px solid ${isOriginal ? '#10b981' : '#e5e7eb'};">
+              <div style="font-weight: 600; font-size: 11px; color: #8b5cf6; margin-bottom: 6px;">Plan ${String.fromCharCode(65 + i)}${planLabel}: ${planTitle}</div>`;
+
+            // Group sections by class and display LEC + DIS on same line
+            const sectionsByClass = {};
+            sections.forEach(item => {
+              if (!sectionsByClass[item.className]) {
+                sectionsByClass[item.className] = [];
+              }
+              sectionsByClass[item.className].push(item.section);
+            });
+
+            Object.entries(sectionsByClass).forEach(([className, classSections]) => {
+              const lec = classSections.find(s => s.type === 'LEC');
+              const dis = classSections.find(s => s.type === 'DIS');
+              const lab = classSections.find(s => s.type === 'LAB');
+
+              let lineText = `${className}: `;
+              const parts = [];
+
+              if (lec) {
+                const lecDays = lec.schedule.days.join('');
+                parts.push(`LEC ${lec.sectionNumber} (${lecDays} ${lec.schedule.startTime}-${lec.schedule.endTime})`);
+              }
+              if (dis) {
+                const disDays = dis.schedule.days.join('');
+                parts.push(`DIS ${dis.sectionNumber} (${disDays} ${dis.schedule.startTime}-${dis.schedule.endTime})`);
+              }
+              if (lab) {
+                const labDays = lab.schedule.days.join('');
+                parts.push(`LAB ${lab.sectionNumber} (${labDays} ${lab.schedule.startTime}-${lab.schedule.endTime})`);
+              }
+
+              lineText += parts.join(' + ');
+
+              html += `<div style="font-size: 10px; color: #374151; padding: 2px 0; padding-left: 8px;">
+                ${lineText}
+              </div>`;
+            });
+
+            html += '</div>';
           }
 
           if (rankedCombos.length > displayLimit) {
