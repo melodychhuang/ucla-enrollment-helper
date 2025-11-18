@@ -276,11 +276,14 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Extract data from cells
     const sectionText = cells[1]?.textContent.trim(); // "Lec 1", "Dis 1D"
-    const statusText = cells[2]?.textContent.trim(); // "Enrolled", "Open", "Closed", "Waitlist"
+    const statusCell = cells[2]; // Status cell - may contain multiple elements
     const daysText = cells[4]?.textContent.trim(); // "MW", "MWF", "R"
     const timeText = cells[5]?.textContent.trim(); // "11am-12:15pm"
     const locationText = cells[6]?.textContent.trim();
     const unitsText = cells[7]?.textContent.trim();
+
+    // Parse status - look for seat availability info, not just "Enrolled"
+    const statusText = parseStatusFromCell(statusCell);
 
     // Get class name from map using row ID
     const rowId = row.id || '';
@@ -344,6 +347,47 @@ function extractSectionFromRow(row, classNameMap) {
     console.error('Error extracting enrolled section:', e);
     return null;
   }
+}
+
+function parseStatusFromCell(statusCell) {
+  if (!statusCell) return 'Unknown';
+
+  // Get the full text content
+  const fullText = statusCell.textContent.trim();
+
+  // Look for seat availability patterns first (these are most important)
+  // Pattern: "Open38 of 160 Left" or "Open 38 of 160 Left"
+  const openMatch = fullText.match(/Open\s*(\d+)\s*of\s*(\d+)\s*Left/i);
+  if (openMatch) {
+    return `Open${openMatch[1]} of ${openMatch[2]} Left`;
+  }
+
+  // Pattern: "ClosedClass Full (40)" or "Closed Class Full (40)"
+  const closedMatch = fullText.match(/Closed\s*Class\s*Full\s*\((\d+)\)/i);
+  if (closedMatch) {
+    return `ClosedClass Full (${closedMatch[1]})`;
+  }
+
+  // Pattern: "Waitlist" with possible numbers
+  const waitlistMatch = fullText.match(/Waitlist/i);
+  if (waitlistMatch) {
+    return 'Waitlist';
+  }
+
+  // If we just see "Enrolled" and nothing else useful, check for any numbers
+  // that might indicate seat availability
+  if (fullText.includes('Enrolled')) {
+    // Look for a number pattern that might be hidden in the cell
+    const numbersMatch = fullText.match(/(\d+)\s*of\s*(\d+)/);
+    if (numbersMatch) {
+      return `Open${numbersMatch[1]} of ${numbersMatch[2]} Left`;
+    }
+    // If no additional info, keep "Enrolled"
+    return 'Enrolled';
+  }
+
+  // Fallback: return the original text
+  return fullText || 'Unknown';
 }
 
 function parseDays(daysText) {
