@@ -301,28 +301,26 @@ function extractClasses() {
     // Check if this is enrolled (has icon-ok) or plan (no icon-ok)
     const isEnrolled = row.querySelector('.icon-ok') !== null;
 
-    // Alternates are always Plan sections (they're just alternatives)
-    // Regular sections can be either Enrolled or Plan
-    if (isInAlternatePanel) {
-      // Skip alternates for classes we're already enrolled in
-      if (enrolledMap.has(className)) {
-        console.log(`⊗ SKIPPING ALTERNATE for enrolled class: ${className} ${section.type} ${section.sectionNumber}`);
-        return;
-      }
-
-      // Add to Plan (alternate options)
-      if (!planMap.has(className)) {
-        planMap.set(className, []);
-      }
-      planMap.get(className).push(section);
-      console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
-    } else if (isEnrolled) {
-      // Add to Study List (enrolled)
+    if (isEnrolled) {
+      // Add to Study List (enrolled) - these are current enrollments
       if (!enrolledMap.has(className)) {
         enrolledMap.set(className, []);
       }
       enrolledMap.get(className).push(section);
       console.log(`✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
+
+      // ALSO add to Plan (so we can consider swapping them for alternates)
+      if (!planMap.has(className)) {
+        planMap.set(className, []);
+      }
+      planMap.get(className).push(section);
+    } else if (isInAlternatePanel) {
+      // Add to Plan (alternate options) - don't skip even if enrolled
+      if (!planMap.has(className)) {
+        planMap.set(className, []);
+      }
+      planMap.get(className).push(section);
+      console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
     } else {
       // Add to Plan (available alternatives)
       if (!planMap.has(className)) {
@@ -367,14 +365,19 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Get class name from map using row ID
     const rowId = row.id || '';
+    console.log(`\n[ROW DEBUG] Processing row ID: ${rowId}`);
+    console.log(`[ROW DEBUG] Section: ${sectionText}, Days: ${daysText}, Time: ${timeText}`);
 
     // Try to extract class name using different patterns
     let className = null;
+    let matchPattern = '';
 
     // Pattern 1: Regular class rows (ctrl0_sectionListView, ctrl2_sectionListView, etc.)
     const ctrlMatch = rowId.match(/ctrl(\d+)_sectionListView/);
     if (ctrlMatch) {
       className = classNameMap.get(ctrlMatch[1]);
+      matchPattern = `Pattern 1 (ctrl${ctrlMatch[1]})`;
+      console.log(`[ROW DEBUG] Pattern 1 match: ctrl${ctrlMatch[1]} → ${className}`);
     }
 
     // Pattern 2: Alternate rows might have a different ID pattern
@@ -384,22 +387,59 @@ function extractSectionFromRow(row, classNameMap) {
       const numericMatch = rowId.match(/(\d+)/);
       if (numericMatch) {
         className = classNameMap.get(numericMatch[1]);
+        matchPattern = `Pattern 2 (${numericMatch[1]})`;
+        console.log(`[ROW DEBUG] Pattern 2 match: ${numericMatch[1]} → ${className}`);
       }
     }
 
     // Pattern 3: Look up in parent elements for the class label
+    // FIXED: Find the class label that contains this row, not just the first one in the table
     if (!className) {
-      const parentRow = row.closest('table')?.querySelector('p[id^="crsLabel"]');
-      if (parentRow) {
-        const labelId = parentRow.id.replace('crsLabel', '');
+      // Walk up the DOM tree to find the nearest class label
+      let currentElement = row.parentElement;
+      let foundLabel = null;
+
+      while (currentElement && !foundLabel) {
+        // Look backwards for a <p id="crsLabel"> before this row
+        const prevElements = Array.from(currentElement.querySelectorAll('p[id^="crsLabel"]'));
+
+        for (let i = prevElements.length - 1; i >= 0; i--) {
+          const labelElement = prevElements[i];
+          // Check if this label appears before our row in the DOM
+          if (labelElement.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) {
+            foundLabel = labelElement;
+            break;
+          }
+        }
+
+        if (!foundLabel && currentElement.id && currentElement.id.includes('ctrl')) {
+          // Try to extract ctrl number from parent container
+          const containerMatch = currentElement.id.match(/ctrl(\d+)/);
+          if (containerMatch) {
+            className = classNameMap.get(containerMatch[1]);
+            matchPattern = `Pattern 3 (container ctrl${containerMatch[1]})`;
+            console.log(`[ROW DEBUG] Pattern 3 container match: ctrl${containerMatch[1]} → ${className}`);
+            break;
+          }
+        }
+
+        currentElement = currentElement.parentElement;
+      }
+
+      if (foundLabel && !className) {
+        const labelId = foundLabel.id.replace('crsLabel', '');
         className = classNameMap.get(labelId);
+        matchPattern = `Pattern 3 (label ${labelId})`;
+        console.log(`[ROW DEBUG] Pattern 3 label match: ${labelId} → ${className}`);
       }
     }
 
     if (!className) {
-      console.log(`No class found for row: ${rowId}`);
+      console.log(`[ROW DEBUG] ❌ No class found for row: ${rowId}`);
       return null;
     }
+
+    console.log(`[ROW DEBUG] ✓ Matched ${className} using ${matchPattern}`);
 
     // Parse section number and type
     let sectionNumber = '';
