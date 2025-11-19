@@ -868,6 +868,9 @@ function displayResults(data) {
           html += `<div style="background: #fef2f2; padding: 10px; border-radius: 6px;">
             <div style="font-size: 11px; font-weight: 600; color: #dc2626; margin-bottom: 6px;">
               ❌ ${blockedAlternates.length} Unavailable Option${blockedAlternates.length > 1 ? 's' : ''}
+            </div>
+            <div style="font-size: 9px; color: #7f1d1d; margin-bottom: 6px; font-style: italic;">
+              These alternates can't be used because they're either full OR conflict with your other enrolled classes:
             </div>`;
 
           blockedAlternates.forEach(({ alt, altLabel, reason }) => {
@@ -991,6 +994,10 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
     console.log(`  ${cls.name}: ${cls.alternates.length} open alternates`);
   });
 
+  // Track statistics
+  let totalCombinationsTried = 0;
+  let conflictsFound = 0;
+
   // Recursively generate combinations by picking one alternate from each class
   function generateCombinations(classIndex, currentCombination, alternateLabels) {
     if (validCombinations.length >= MAX_COMBINATIONS) {
@@ -998,6 +1005,8 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
     }
 
     if (classIndex === openPlanClasses.length) {
+      totalCombinationsTried++;
+
       // We've picked one alternate from each class, now validate
       const allSections = currentCombination.flatMap(alt => alt.sections);
 
@@ -1023,6 +1032,13 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
           // Only check conflicts if they're from different classes
           if (sectionsWithClass[i].classIndex !== sectionsWithClass[j].classIndex) {
             if (hasTimeConflict(sectionsWithClass[i].section, sectionsWithClass[j].section)) {
+              conflictsFound++;
+              if (validCombinations.length < 3) {
+                // Log first few conflicts for debugging
+                const sec1 = sectionsWithClass[i];
+                const sec2 = sectionsWithClass[j];
+                console.log(`  ❌ Conflict: ${sec1.className} ${sec1.section.type} ${sec1.section.sectionNumber} (${sec1.section.schedule.days.join('')} ${sec1.section.schedule.startTime}) vs ${sec2.className} ${sec2.section.type} ${sec2.section.sectionNumber} (${sec2.section.schedule.days.join('')} ${sec2.section.schedule.startTime})`);
+              }
               return; // Invalid - sections from different classes conflict
             }
           }
@@ -1034,6 +1050,10 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
         sections: allSections,
         alternateLabels: [...alternateLabels]
       });
+
+      // Log valid combinations
+      const comboDesc = alternateLabels.map(a => `${a.className} Alt${a.altNumber}`).join(' + ');
+      console.log(`  ✅ Valid Plan ${validCombinations.length}: ${comboDesc}`);
       return;
     }
 
@@ -1059,7 +1079,19 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   }
 
   generateCombinations(0, [], []);
-  console.log(`\nTotal valid enrollment plans found: ${validCombinations.length}`);
+
+  console.log(`\n=== PLAN GENERATION STATISTICS ===`);
+  console.log(`Total combinations tried: ${totalCombinationsTried}`);
+  console.log(`Combinations with conflicts: ${conflictsFound}`);
+  console.log(`Valid plans found: ${validCombinations.length}`);
+
+  if (validCombinations.length === 0) {
+    console.log(`\n⚠️ NO VALID PLANS - All combinations have time conflicts`);
+  } else if (validCombinations.length < 5) {
+    console.log(`\n⚠️ FEW VALID PLANS - Most alternates conflict with each other`);
+    console.log(`Consider checking if your enrolled classes have many time conflicts`);
+  }
+
   console.log(`===================================\n`);
   return validCombinations;
 }
