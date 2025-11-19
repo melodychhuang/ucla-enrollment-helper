@@ -227,24 +227,29 @@ function extractClasses() {
   const classNameMap = new Map();
 
   // Class names are in <p> tags with IDs like "crsLabel..."
-  // Find all paragraphs with "Class X:" pattern
+  // Find all paragraphs with "Class X:" or "Alternate X:" pattern
   const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
   console.log(`Found ${allParagraphs.length} class label paragraphs`);
 
   allParagraphs.forEach((p, index) => {
     const text = p.textContent;
-    const match = text.match(/Class\s+(\d+):\s+(.+)/);
+
+    // Match both "Class X:" and "Alternate X:"
+    const classMatch = text.match(/Class\s+(\d+):\s+(.+)/);
+    const altMatch = text.match(/Alternate\s+(\d+):\s+(.+)/);
+    const match = classMatch || altMatch;
 
     if (match) {
-      const classNum = match[1]; // "1", "2", etc
+      const itemNum = match[1]; // "1", "2", etc
       const subject = match[2]; // "Statistics", "Mathematics", etc
 
       // Get the next sibling paragraph which should have the course number
       const nextP = p.nextElementSibling;
       if (nextP && nextP.tagName === 'P') {
         const courseText = nextP.textContent;
-        // Pattern: "20 - Introduction to..."
-        const courseMatch = courseText.match(/^(\d{1,3}[A-Z]?)\s*[-–—]/);
+        // Pattern: "20 - Introduction to..." or "A - Course Name" or just "A"
+        // Match either numbers (20, 32B) or standalone letters (A, M)
+        const courseMatch = courseText.match(/^([A-Z]|\d{1,3}[A-Z]?)\s*[-–—]/);
 
         if (courseMatch) {
           const courseNumber = courseMatch[1];
@@ -252,10 +257,18 @@ function extractClasses() {
           const subjectCode = getSubjectCode(subject);
           const className = `${subjectCode} ${courseNumber}`;
 
-          // Map using indices 0, 2, 4, 6... (they skip even numbers)
-          const idx = (parseInt(classNum) - 1) * 2;
-          classNameMap.set(idx.toString(), className);
-          console.log(`Map: Class ${classNum} (ctrl${idx}) → ${className}`);
+          // For alternates, use the row ID
+          const rowId = p.id.replace('crsLabel', '');
+          classNameMap.set(rowId, className);
+
+          if (altMatch) {
+            console.log(`Map: Alternate ${itemNum} (${rowId}) → ${className}`);
+          } else {
+            // Also map using indices 0, 2, 4, 6... for regular classes
+            const idx = (parseInt(itemNum) - 1) * 2;
+            classNameMap.set(idx.toString(), className);
+            console.log(`Map: Class ${itemNum} (ctrl${idx}) → ${className}`);
+          }
         }
       }
     }
@@ -280,11 +293,15 @@ function extractClasses() {
 
     const { className, section } = sectionData;
 
-    // Check if this is enrolled (has icon-ok) or plan (no icon-ok)
-    const isEnrolled = row.querySelector('.icon-ok') !== null;
+    // Check if this row is within an alternate panel
+    const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
+
+    // Check if this is enrolled (has icon-ok) AND NOT in an alternate panel
+    const hasEnrollIcon = row.querySelector('.icon-ok') !== null;
+    const isEnrolled = hasEnrollIcon && !isInAlternatePanel;
 
     if (isEnrolled) {
-      // Add to Study List (enrolled)
+      // Add to Study List (enrolled) - these are current enrollments
       if (!enrolledMap.has(className)) {
         enrolledMap.set(className, []);
       }
@@ -296,7 +313,11 @@ function extractClasses() {
         planMap.set(className, []);
       }
       planMap.get(className).push(section);
-      console.log(`○ PLAN: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+      if (isInAlternatePanel) {
+        console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+      } else {
+        console.log(`○ PLAN: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+      }
     }
   });
 
@@ -309,8 +330,16 @@ function extractClasses() {
     planClasses.push({ name: className, sections, type: 'plan' });
   });
 
-  console.log(`Study List: ${enrolledClasses.length} classes`);
+  console.log(`\n=== EXTRACTION SUMMARY ===`);
+  console.log(`Study List (Enrolled): ${enrolledClasses.length} classes`);
+  enrolledClasses.forEach(cls => {
+    console.log(`  - ${cls.name}: ${cls.sections.length} sections`);
+  });
   console.log(`Plan: ${planClasses.length} classes`);
+  planClasses.forEach(cls => {
+    console.log(`  - ${cls.name}: ${cls.sections.length} sections`);
+  });
+  console.log(`=========================\n`);
 
   return { enrolledClasses, planClasses };
 }
@@ -684,43 +713,78 @@ function displayResults(data) {
       const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
       const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
 
-        if (validCombos.length === 0) {
-          html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
-        } else {
-          // Show valid enrollment combinations
-          html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
-            <div class="eh-section-title">🎯 Valid Plan Enrollment Options (${validCombos.length})</div>
-            <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-              These Plan sections don't conflict with your enrolled classes or each other:
+      if (validCombos.length === 0) {
+        html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
+      } else {
+        // Show valid enrollment combinations
+        html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
+          <div class="eh-section-title">🎯 Recommended Enrollment Plans (${validCombos.length})</div>
+          <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
+            Distinct alternative combinations that don't conflict:
+          </div>`;
+
+        // Limit display to first 20 combinations
+        const displayLimit = Math.min(validCombos.length, 20);
+
+        for (let i = 0; i < displayLimit; i++) {
+          const { sections, alternateLabels } = validCombos[i];
+
+          // Build plan title with alternatives
+          const planTitle = alternateLabels.map(alt =>
+            `${alt.className} Alt ${alt.altNumber}`
+          ).join(' + ');
+
+          html += `<div style="margin-bottom: 10px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
+            <div style="font-weight: 600; font-size: 11px; color: #8b5cf6; margin-bottom: 6px;">Plan ${String.fromCharCode(65 + i)}: ${planTitle}</div>`;
+
+          // Group sections by class and display LEC + DIS on same line
+          const sectionsByClass = {};
+          sections.forEach(item => {
+            if (!sectionsByClass[item.className]) {
+              sectionsByClass[item.className] = [];
+            }
+            sectionsByClass[item.className].push(item.section);
+          });
+
+          Object.entries(sectionsByClass).forEach(([className, classSections]) => {
+            const lec = classSections.find(s => s.type === 'LEC');
+            const dis = classSections.find(s => s.type === 'DIS');
+            const lab = classSections.find(s => s.type === 'LAB');
+
+            let lineText = `${className}: `;
+            const parts = [];
+
+            if (lec) {
+              const lecDays = lec.schedule.days.join('');
+              parts.push(`LEC ${lec.sectionNumber} (${lecDays} ${lec.schedule.startTime}-${lec.schedule.endTime})`);
+            }
+            if (dis) {
+              const disDays = dis.schedule.days.join('');
+              parts.push(`DIS ${dis.sectionNumber} (${disDays} ${dis.schedule.startTime}-${dis.schedule.endTime})`);
+            }
+            if (lab) {
+              const labDays = lab.schedule.days.join('');
+              parts.push(`LAB ${lab.sectionNumber} (${labDays} ${lab.schedule.startTime}-${lab.schedule.endTime})`);
+            }
+
+            lineText += parts.join(' + ');
+
+            html += `<div style="font-size: 10px; color: #374151; padding: 2px 0; padding-left: 8px;">
+              ${lineText}
             </div>`;
-
-          // Limit display to first 10 combinations
-          const displayLimit = Math.min(validCombos.length, 10);
-
-          for (let i = 0; i < displayLimit; i++) {
-            const combo = validCombos[i];
-            html += `<div style="margin-bottom: 12px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
-              <div style="font-weight: 600; font-size: 11px; margin-bottom: 4px; color: #8b5cf6;">Option ${i + 1}:</div>`;
-
-            combo.forEach(item => {
-              const sec = item.section;
-              const daysStr = sec.schedule.days.join(',');
-              html += `<div style="font-size: 10px; color: #374151; padding: 2px 0;">
-                • ${item.className} - ${sec.type} ${sec.sectionNumber} (${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime})
-              </div>`;
-            });
-
-            html += '</div>';
-          }
-
-          if (validCombos.length > displayLimit) {
-            html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
-              + ${validCombos.length - displayLimit} more combinations available
-            </div>`;
-          }
+          });
 
           html += '</div>';
         }
+
+        if (validCombos.length > displayLimit) {
+          html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
+            + ${validCombos.length - displayLimit} more plans available
+          </div>`;
+        }
+
+        html += '</div>';
+      }
     }
 
     html += '<div class="eh-status" style="background: #dbeafe; color: #1e40af;">🔄 Auto-refreshing...</div>';
@@ -731,66 +795,141 @@ function displayResults(data) {
 
 function findValidPlanCombinations(planClasses, enrolledSections) {
   // Find combinations of Plan sections that:
-  // 1. Don't conflict with enrolled sections
-  // 2. Don't conflict with each other
+  // 1. Group LEC + DIS as complete alternate units
+  // 2. Don't conflict with enrolled sections
+  // 3. Don't conflict with each other
 
   const MAX_COMBINATIONS = 200; // Limit to prevent infinite loops
   const validCombinations = [];
 
-  function generateCombinations(classIndex, currentCombination) {
-    // Early exit if we've found enough combinations
+  // First, for each class, find all valid complete schedules (LEC + DIS combinations)
+  const classSchedules = planClasses.map(cls => {
+    const schedules = [];
+
+    // Group sections by type
+    const sectionsByType = {};
+    cls.sections.forEach(sec => {
+      if (!sectionsByType[sec.type]) {
+        sectionsByType[sec.type] = [];
+      }
+      sectionsByType[sec.type].push(sec);
+    });
+
+    // If class has only one section type (like LAB only), just use those
+    if (Object.keys(sectionsByType).length === 1) {
+      const type = Object.keys(sectionsByType)[0];
+      sectionsByType[type].forEach((sec, index) => {
+        schedules.push({
+          altNumber: index + 1,
+          sections: [{ className: cls.name, section: sec }]
+        });
+      });
+    } else {
+      // Create all combinations of LEC + DIS (or other combinations)
+      const lectures = sectionsByType['LEC'] || [];
+      const discussions = sectionsByType['DIS'] || [];
+      const labs = sectionsByType['LAB'] || [];
+
+      let altNumber = 1;
+
+      // Generate LEC + DIS combinations
+      lectures.forEach(lec => {
+        discussions.forEach(dis => {
+          // Check if LEC and DIS don't conflict with each other
+          if (!hasTimeConflict(lec, dis)) {
+            const schedule = [
+              { className: cls.name, section: lec },
+              { className: cls.name, section: dis }
+            ];
+
+            // If we have labs, add them too
+            if (labs.length > 0) {
+              labs.forEach(lab => {
+                // Check if lab doesn't conflict with LEC or DIS
+                if (!hasTimeConflict(lec, lab) && !hasTimeConflict(dis, lab)) {
+                  schedules.push({
+                    altNumber: altNumber++,
+                    sections: [...schedule, { className: cls.name, section: lab }]
+                  });
+                }
+              });
+            } else {
+              // No labs, just LEC + DIS
+              schedules.push({
+                altNumber: altNumber++,
+                sections: schedule
+              });
+            }
+          }
+        });
+      });
+    }
+
+    console.log(`${cls.name}: Found ${schedules.length} valid complete alternate schedules (LEC+DIS units)`);
+    return { className: cls.name, schedules };
+  });
+
+  // Now combine schedules across classes
+  function generateCombinations(classIndex, currentCombination, alternateLabels) {
     if (validCombinations.length >= MAX_COMBINATIONS) {
       return;
     }
 
-    if (classIndex === planClasses.length) {
-      // Check if this combination is valid
-      const planSections = currentCombination.map(item => item.section);
+    if (classIndex === classSchedules.length) {
+      // Check if this combination is valid (no conflicts)
+      const allSections = currentCombination.flatMap(schedule => schedule.sections);
 
       // Check conflicts with enrolled sections
-      for (const planSec of planSections) {
+      for (const item of allSections) {
         for (const enrolledSec of enrolledSections) {
-          if (hasTimeConflict(planSec, enrolledSec)) {
+          if (hasTimeConflict(item.section, enrolledSec)) {
             return; // Invalid - conflicts with enrolled
           }
         }
       }
 
-      // Check conflicts within plan sections
-      for (let i = 0; i < planSections.length; i++) {
-        for (let j = i + 1; j < planSections.length; j++) {
-          if (hasTimeConflict(planSections[i], planSections[j])) {
-            return; // Invalid - plan sections conflict with each other
+      // Check conflicts between plan sections from different classes
+      for (let i = 0; i < allSections.length; i++) {
+        for (let j = i + 1; j < allSections.length; j++) {
+          if (allSections[i].className !== allSections[j].className) {
+            if (hasTimeConflict(allSections[i].section, allSections[j].section)) {
+              return; // Invalid - sections conflict
+            }
           }
         }
       }
 
       // Valid combination!
-      validCombinations.push([...currentCombination]);
+      validCombinations.push({
+        sections: allSections,
+        alternateLabels: [...alternateLabels]
+      });
       return;
     }
 
-    const currentClass = planClasses[classIndex];
+    const currentClassSchedules = classSchedules[classIndex];
 
-    // Try each section of the current plan class
-    for (const section of currentClass.sections) {
-      // Early exit if we've found enough combinations
+    // Try each valid schedule for this class
+    for (const schedule of currentClassSchedules.schedules) {
       if (validCombinations.length >= MAX_COMBINATIONS) {
         break;
       }
 
-      currentCombination.push({
-        className: currentClass.name,
-        section: section
+      currentCombination.push(schedule);
+      alternateLabels.push({
+        className: currentClassSchedules.className,
+        altNumber: schedule.altNumber
       });
 
-      generateCombinations(classIndex + 1, currentCombination);
+      generateCombinations(classIndex + 1, currentCombination, alternateLabels);
 
       currentCombination.pop();
+      alternateLabels.pop();
     }
   }
 
-  generateCombinations(0, []);
+  generateCombinations(0, [], []);
+  console.log(`Total valid plans found: ${validCombinations.length}`);
   return validCombinations;
 }
 
