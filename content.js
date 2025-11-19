@@ -514,105 +514,98 @@ function extractSectionFromRow(row, classNameMap) {
 
     if (altPanel) {
       // This section is within an alternate panel
-      // We need to find the "Alternate X:" label that matches THIS class
       // Extract the subject code from className (e.g., "STATS" from "STATS 20")
       const classSubject = className.split(' ')[0]; // "STATS", "CLUSTER", "MATH", etc.
 
       console.log(`  Searching for Alternate label matching subject: ${classSubject}...`);
 
-      // Strategy: Find the table that contains this row, then look for the label just before that table
+      // NEW STRATEGY: Match by position since labels may all come before tables
+      // 1. Find all labels for this subject
+      // 2. Find all tables in the panel
+      // 3. Match table index to label index
+
       const parentTable = row.closest('table');
 
       if (parentTable) {
-        console.log(`  Found parent table, searching for preceding label...`);
+        console.log(`  Found parent table`);
 
-        // Look at the element just before the table
-        let current = parentTable.previousElementSibling;
-        let searchDepth = 0;
-
-        while (current && searchDepth < 5) {
-          searchDepth++;
-
-          // Check if this element or its children have crsLabel
-          const labels = current.querySelectorAll ? current.querySelectorAll('p[id^="crsLabel"]') : [];
-
-          // Also check if the current element itself is a label
-          if (current.id && current.id.startsWith('crsLabel')) {
-            labels.push(current);
-          }
-
-          console.log(`    Depth ${searchDepth}: ${current.tagName || 'unknown'}, ${labels.length} labels`);
-
-          for (let i = labels.length - 1; i >= 0; i--) {
-            const labelText = labels[i].textContent;
-            console.log(`      Label: "${labelText.substring(0, 70)}"`);
-
-            // Match "Alternate X: Subject"
-            const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
-            if (altMatch) {
-              const altNum = parseInt(altMatch[1]);
-              const labelSubject = altMatch[2].trim();
-
-              // Convert label subject to code (e.g., "Statistics" -> "STATS")
-              const labelSubjectCode = getSubjectCode(labelSubject);
-
-              console.log(`        Alt ${altNum}: "${labelSubject}" -> code "${labelSubjectCode}"`);
-              console.log(`        Compare: "${labelSubjectCode}" vs "${classSubject}"`);
-
-              // Check if this label's subject matches our class's subject
-              if (labelSubjectCode === classSubject) {
-                alternateNumber = altNum;
-                console.log(`      ✓✓✓ MATCH: Alternate ${alternateNumber} for ${classSubject}`);
-                break;
-              } else {
-                console.log(`        ✗ No match`);
-              }
-            }
-          }
-
-          if (alternateNumber > 0) break;
-          current = current.previousElementSibling;
-        }
-      }
-
-      // Fallback: search all labels in the altPanel and find the closest one BEFORE this row
-      if (alternateNumber === 0) {
-        console.log(`  ⚠️ Table search failed, trying to find closest label in panel...`);
+        // Get ALL labels in the altPanel matching our subject
         const allLabels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
+        const matchingLabels = [];
 
-        // Filter to only "Alternate X:" labels
-        const alternateLabels = allLabels.filter(label => {
-          return label.textContent.match(/Alternate\s+\d+:/);
-        });
-
-        console.log(`    Found ${alternateLabels.length} alternate labels in panel`);
-
-        // Find labels that come before this row in the DOM
-        for (let i = alternateLabels.length - 1; i >= 0; i--) {
-          const label = alternateLabels[i];
+        for (const label of allLabels) {
           const labelText = label.textContent;
+          const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
 
-          // Check if this label comes before our row in the DOM
-          const labelPosition = label.compareDocumentPosition(row);
-          const labelIsBeforeRow = (labelPosition & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+          if (altMatch) {
+            const altNum = parseInt(altMatch[1]);
+            const labelSubject = altMatch[2].trim();
+            const labelSubjectCode = getSubjectCode(labelSubject);
 
-          console.log(`    Label ${i}: "${labelText.substring(0, 50)}", before row: ${labelIsBeforeRow}`);
+            if (labelSubjectCode === classSubject) {
+              matchingLabels.push({ element: label, number: altNum, text: labelText });
+              console.log(`    Found matching label: Alt ${altNum} "${labelText.substring(0, 50)}"`);
+            }
+          }
+        }
 
-          if (labelIsBeforeRow) {
-            const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
-            if (altMatch) {
-              const altNum = parseInt(altMatch[1]);
-              const labelSubject = altMatch[2].trim();
-              const labelSubjectCode = getSubjectCode(labelSubject);
+        console.log(`  Total matching labels for ${classSubject}: ${matchingLabels.length}`);
 
-              console.log(`      Subject: "${labelSubject}" -> "${labelSubjectCode}", need: "${classSubject}"`);
+        if (matchingLabels.length > 0) {
+          // Get all tables in the altPanel
+          const allTables = Array.from(altPanel.querySelectorAll('table'));
+          const tableIndex = allTables.indexOf(parentTable);
 
-              if (labelSubjectCode === classSubject) {
-                alternateNumber = altNum;
-                console.log(`    ✓✓✓ FOUND: Alternate ${alternateNumber} for ${classSubject}`);
-                break;
+          console.log(`  Table ${tableIndex + 1} of ${allTables.length} in panel`);
+
+          // Strategy: Match tables to labels by finding which label is "closest" to this table
+          // Find the label that comes right before this table in DOM order
+          let bestMatch = null;
+          let bestMatchDistance = Infinity;
+
+          for (const labelInfo of matchingLabels) {
+            const label = labelInfo.element;
+
+            // Check if label comes before table
+            const position = label.compareDocumentPosition(parentTable);
+            const labelBeforeTable = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+            if (labelBeforeTable) {
+              // Calculate rough "distance" by counting elements between label and table
+              // For simplicity, we'll use a heuristic: find the label with highest alternate number
+              // that still comes before this table, assuming labels are in order 1,2,3,4,5
+
+              // Better heuristic: Check if there's a table between this label and our table
+              const tablesAfterLabel = allTables.filter(t => {
+                const pos = label.compareDocumentPosition(t);
+                return (pos & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+              });
+
+              const indexOfOurTable = tablesAfterLabel.indexOf(parentTable);
+
+              console.log(`    Alt ${labelInfo.number}: ${tablesAfterLabel.length} tables after it, our table is #${indexOfOurTable}`);
+
+              // If our table is the Nth table after this label (0-indexed),
+              // and this is the Mth label, we want to match them
+              if (indexOfOurTable >= 0) {
+                // This label comes before our table
+                // The "closest" label is the one where the fewest tables come between
+                const distance = indexOfOurTable;
+
+                if (distance < bestMatchDistance) {
+                  bestMatchDistance = distance;
+                  bestMatch = labelInfo;
+                }
               }
             }
+          }
+
+          if (bestMatch) {
+            alternateNumber = bestMatch.number;
+            console.log(`  ✓✓✓ MATCHED by position: Alternate ${alternateNumber} (distance: ${bestMatchDistance} tables)`);
+          } else {
+            console.log(`  ⚠️ No position match found, using first matching label`);
+            alternateNumber = matchingLabels[0].number;
           }
         }
       }
@@ -620,7 +613,7 @@ function extractSectionFromRow(row, classNameMap) {
       if (alternateNumber === 0) {
         console.log(`  ⚠️⚠️⚠️ Still no match - this alternate will be SKIPPED or defaulted`);
         console.log(`  This might mean the class has no alternates, or the label format is unexpected`);
-        alternateNumber = 1; // Default to 1 instead of using problematic estimation
+        alternateNumber = 1; // Default to 1
       }
     } else {
       console.log(`  → Primary plan (not in altPanel)`);
