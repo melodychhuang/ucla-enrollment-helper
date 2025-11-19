@@ -3,6 +3,7 @@ console.log('UCLA Enrollment Helper: Loaded');
 const REFRESH_RATE = 1000;
 let monitoring = false;
 let monitorInterval = null;
+let alternatesExpanded = false; // Track if we've already expanded alternates
 
 setTimeout(init, 2000);
 
@@ -129,6 +130,8 @@ function toggleMonitoring() {
     btn.textContent = 'Start Monitor';
     btn.classList.remove('eh-btn-stop');
     updateContent('<div class="eh-status">Monitoring stopped</div>');
+    // Reset alternates flag in case user wants to restart
+    alternatesExpanded = false;
   } else {
     monitoring = true;
     btn.textContent = 'Stop Monitor';
@@ -150,26 +153,46 @@ async function runAnalysis() {
 }
 
 async function expandAllAlternates() {
-  // Find all "Show Alternates" buttons and click them to expand Plan sections
-  const buttons = document.querySelectorAll('button[id^="altTog"]');
-  console.log(`Found ${buttons.length} alternate toggle buttons`);
+  // Only expand once, then stop checking
+  if (alternatesExpanded) {
+    console.log('Alternates already expanded, skipping...');
+    return;
+  }
 
-  for (const button of buttons) {
-    const buttonText = button.textContent.trim();
+  console.log('=== EXPANDING ALTERNATES ===');
 
-    // Only click if it says "Show" (not "Hide")
-    if (buttonText.includes('Show')) {
-      console.log(`Clicking: ${button.id}`);
-      button.click();
+  // Find all alternate toggle buttons (id starts with "altTog")
+  const altButtons = Array.from(document.querySelectorAll('button[id^="altTog"]'));
+  console.log(`Found ${altButtons.length} alternate toggle buttons`);
 
-      // Wait a bit for the content to expand
+  let expandedCount = 0;
+
+  for (const btn of altButtons) {
+    // Check if button is showing "+" icon (collapsed)
+    const plusIcon = btn.querySelector('.icon-plus');
+    if (plusIcon) {
+      console.log(`Expanding alternates: ${btn.id}`);
+      btn.click();
+      expandedCount++;
+      // Wait a bit for the alternates to expand
       await new Promise(resolve => setTimeout(resolve, 100));
     }
   }
 
-  // Wait a bit longer for all content to be fully rendered
-  await new Promise(resolve => setTimeout(resolve, 200));
-  console.log('All alternates expanded');
+  console.log(`Expanded ${expandedCount} alternate sections`);
+
+  // Verify all are now expanded and set flag
+  setTimeout(() => {
+    const stillCollapsed = document.querySelectorAll('button[id^="altTog"] .icon-plus');
+    if (stillCollapsed.length === 0) {
+      console.log('✓ All alternates verified as expanded');
+      alternatesExpanded = true; // Set flag to stop checking
+    } else {
+      console.log(`⚠ Still ${stillCollapsed.length} collapsed alternates remaining`);
+      // Set flag anyway after one attempt
+      alternatesExpanded = true;
+    }
+  }, 500);
 }
 
 function getSubjectCode(subjectName) {
@@ -610,37 +633,56 @@ function displayResults(data) {
       html += '</div>';
     }
 
-    // Show plan classes with open sections
+    // Show plan classes (including all alternates regardless of status)
     if (planClasses.length > 0) {
-      const openPlanClasses = planClasses.map(cls => ({
-        ...cls,
-        sections: cls.sections.filter(sec => sec.status === 'Open')
-      })).filter(cls => cls.sections.length > 0);
+      html += `<div class="eh-section" style="border-left-color: #3b82f6;">
+        <div class="eh-section-title">📋 Plan (All Sections) - ${planClasses.length} classes</div>`;
 
-      if (openPlanClasses.length > 0) {
-        html += `<div class="eh-section" style="border-left-color: #3b82f6;">
-          <div class="eh-section-title">📋 Plan (Open Sections) - ${openPlanClasses.length} classes</div>`;
+      planClasses.forEach(cls => {
+        html += `<div style="margin-bottom: 8px;">
+          <strong style="font-size: 11px;">${cls.name}</strong>`;
 
-        openPlanClasses.forEach(cls => {
-          html += `<div style="margin-bottom: 8px;">
-            <strong style="font-size: 11px;">${cls.name}</strong>`;
+        cls.sections.forEach(sec => {
+          const daysStr = sec.schedule.days.join(', ');
 
-          cls.sections.forEach(sec => {
-            const daysStr = sec.schedule.days.join(', ');
-            html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
-              ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-              <span style="background: #3b82f6; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">OPEN</span>
-            </div>`;
-          });
+          // Extract seat count from status like "Open42 of 160 Left"
+          const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+          const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]})` : '';
 
-          html += '</div>';
+          // Determine status color and label
+          let statusColor = '#6b7280';
+          let statusLabel = sec.status || 'Unknown';
+          if (sec.status && sec.status.startsWith('Open')) {
+            statusColor = '#10b981';
+            statusLabel = `OPEN${seatCount}`;
+          } else if (sec.status && sec.status.includes('Closed')) {
+            statusColor = '#ef4444';
+            statusLabel = 'CLOSED';
+          } else if (sec.status && sec.status.includes('Waitlist')) {
+            statusColor = '#f59e0b';
+            statusLabel = 'WAITLIST';
+          }
+
+          html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
+            ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
+            <span style="background: ${statusColor}; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">${statusLabel}</span>
+          </div>`;
         });
 
         html += '</div>';
+      });
 
-        // Find valid combinations from Plan that don't conflict with enrolled OR each other
-        const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
-        const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
+      html += '</div>';
+
+      // Find valid combinations from Plan that don't conflict with each other
+      // Filter to open sections only for valid combinations
+      const openPlanClasses = planClasses.map(cls => ({
+        ...cls,
+        sections: cls.sections.filter(sec => sec.status === 'Open' || sec.status.startsWith('Open'))
+      })).filter(cls => cls.sections.length > 0);
+
+      const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
+      const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
 
         if (validCombos.length === 0) {
           html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
@@ -679,7 +721,6 @@ function displayResults(data) {
 
           html += '</div>';
         }
-      }
     }
 
     html += '<div class="eh-status" style="background: #dbeafe; color: #1e40af;">🔄 Auto-refreshing...</div>';
@@ -693,9 +734,15 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   // 1. Don't conflict with enrolled sections
   // 2. Don't conflict with each other
 
+  const MAX_COMBINATIONS = 200; // Limit to prevent infinite loops
   const validCombinations = [];
 
   function generateCombinations(classIndex, currentCombination) {
+    // Early exit if we've found enough combinations
+    if (validCombinations.length >= MAX_COMBINATIONS) {
+      return;
+    }
+
     if (classIndex === planClasses.length) {
       // Check if this combination is valid
       const planSections = currentCombination.map(item => item.section);
@@ -726,7 +773,12 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
     const currentClass = planClasses[classIndex];
 
     // Try each section of the current plan class
-    currentClass.sections.forEach(section => {
+    for (const section of currentClass.sections) {
+      // Early exit if we've found enough combinations
+      if (validCombinations.length >= MAX_COMBINATIONS) {
+        break;
+      }
+
       currentCombination.push({
         className: currentClass.name,
         section: section
@@ -735,7 +787,7 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       generateCombinations(classIndex + 1, currentCombination);
 
       currentCombination.pop();
-    });
+    }
   }
 
   generateCombinations(0, []);
