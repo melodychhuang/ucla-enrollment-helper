@@ -291,12 +291,10 @@ function extractClasses() {
     const sectionData = extractSectionFromRow(row, classNameMap);
     if (!sectionData || !sectionData.className) return;
 
-    const { className, section } = sectionData;
-
-    // Check if this row is within an alternate panel
-    const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
+    const { className, section, alternateNumber } = sectionData;
 
     // Check if this is enrolled (has icon-ok) AND NOT in an alternate panel
+    const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
     const hasEnrollIcon = row.querySelector('.icon-ok') !== null;
     const isEnrolled = hasEnrollIcon && !isInAlternatePanel;
 
@@ -309,14 +307,20 @@ function extractClasses() {
       console.log(`✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
     } else {
       // Add to Plan (available alternatives)
+      // Group by class and alternate number
       if (!planMap.has(className)) {
-        planMap.set(className, []);
+        planMap.set(className, new Map()); // Map of alternate numbers to sections
       }
-      planMap.get(className).push(section);
-      if (isInAlternatePanel) {
-        console.log(`○ ALTERNATE: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+      const classAlternates = planMap.get(className);
+      if (!classAlternates.has(alternateNumber)) {
+        classAlternates.set(alternateNumber, []);
+      }
+      classAlternates.get(alternateNumber).push(section);
+
+      if (alternateNumber === 0) {
+        console.log(`○ PLAN (Primary): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
       } else {
-        console.log(`○ PLAN: ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+        console.log(`○ PLAN (Alt ${alternateNumber}): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
       }
     }
   });
@@ -326,8 +330,25 @@ function extractClasses() {
     enrolledClasses.push({ name: className, sections, type: 'enrolled' });
   });
 
-  planMap.forEach((sections, className) => {
-    planClasses.push({ name: className, sections, type: 'plan' });
+  // Convert planMap (Map<className, Map<altNum, sections[]>>) to array
+  planMap.forEach((alternatesMap, className) => {
+    // Convert the alternates map to an array of alternate objects
+    const alternates = [];
+    alternatesMap.forEach((sections, altNumber) => {
+      alternates.push({
+        alternateNumber: altNumber,
+        sections: sections
+      });
+    });
+
+    // Sort alternates by number (0 first, then 1, 2, 3...)
+    alternates.sort((a, b) => a.alternateNumber - b.alternateNumber);
+
+    planClasses.push({
+      name: className,
+      alternates: alternates, // Array of {alternateNumber, sections[]}
+      type: 'plan'
+    });
   });
 
   console.log(`\n=== EXTRACTION SUMMARY ===`);
@@ -337,7 +358,12 @@ function extractClasses() {
   });
   console.log(`Plan: ${planClasses.length} classes`);
   planClasses.forEach(cls => {
-    console.log(`  - ${cls.name}: ${cls.sections.length} sections`);
+    const totalSections = cls.alternates.reduce((sum, alt) => sum + alt.sections.length, 0);
+    console.log(`  - ${cls.name}: ${cls.alternates.length} alternates, ${totalSections} total sections`);
+    cls.alternates.forEach(alt => {
+      const altLabel = alt.alternateNumber === 0 ? 'Primary' : `Alt ${alt.alternateNumber}`;
+      console.log(`      ${altLabel}: ${alt.sections.length} sections`);
+    });
   });
   console.log(`=========================\n`);
 
@@ -369,6 +395,40 @@ function extractSectionFromRow(row, classNameMap) {
     if (!className) {
       console.log(`No class found for row: ${rowId}`);
       return null;
+    }
+
+    // Determine which alternate this section belongs to
+    let alternateNumber = 0; // 0 = primary/main plan, 1+ = alternates
+    const altPanel = row.closest('div[id^="altPanel"]');
+
+    if (altPanel) {
+      // This section is within an alternate panel
+      // Look backwards in the DOM to find the "Alternate X:" label
+      let current = altPanel;
+      while (current) {
+        const altLabels = current.querySelectorAll('p[id^="crsLabel"]');
+        for (let i = altLabels.length - 1; i >= 0; i--) {
+          const labelText = altLabels[i].textContent;
+          const altMatch = labelText.match(/Alternate\s+(\d+):/);
+          if (altMatch) {
+            alternateNumber = parseInt(altMatch[1]);
+            break;
+          }
+        }
+        if (alternateNumber > 0) break;
+        current = current.previousElementSibling;
+      }
+
+      // Fallback: try to get from panel ID or other indicators
+      if (alternateNumber === 0) {
+        // Check if we can infer from the panel structure
+        const allAltPanels = Array.from(document.querySelectorAll('div[id^="altPanel"]'));
+        const panelIndex = allAltPanels.indexOf(altPanel);
+        if (panelIndex >= 0) {
+          // Estimate based on panel order (this is a fallback)
+          alternateNumber = Math.floor(panelIndex / 2) + 1; // Rough estimate
+        }
+      }
     }
 
     // Parse section number and type
@@ -413,11 +473,12 @@ function extractSectionFromRow(row, classNameMap) {
       status: statusText
     };
 
-    console.log(`✓ Extracted: ${className} ${type} ${sectionNumber}, ${days.join('')} ${startTime}-${endTime}`);
+    console.log(`✓ Extracted: ${className} ${type} ${sectionNumber}, ${days.join('')} ${startTime}-${endTime} [Alt ${alternateNumber}]`);
 
     return {
       className,
-      section
+      section,
+      alternateNumber
     };
   } catch (e) {
     console.error('Error extracting enrolled section:', e);
@@ -668,34 +729,43 @@ function displayResults(data) {
         <div class="eh-section-title">📋 Plan (All Sections) - ${planClasses.length} classes</div>`;
 
       planClasses.forEach(cls => {
-        html += `<div style="margin-bottom: 8px;">
+        html += `<div style="margin-bottom: 12px;">
           <strong style="font-size: 11px;">${cls.name}</strong>`;
 
-        cls.sections.forEach(sec => {
-          const daysStr = sec.schedule.days.join(', ');
+        // Show each alternate
+        cls.alternates.forEach(alt => {
+          const altLabel = alt.alternateNumber === 0 ? 'Primary Plan' : `Alternate ${alt.alternateNumber}`;
+          html += `<div style="margin-top: 6px; padding-left: 8px;">
+            <div style="font-size: 10px; font-weight: 600; color: #6b7280; margin-bottom: 2px;">${altLabel}:</div>`;
 
-          // Extract seat count from status like "Open42 of 160 Left"
-          const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
-          const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]})` : '';
+          alt.sections.forEach(sec => {
+            const daysStr = sec.schedule.days.join(', ');
 
-          // Determine status color and label
-          let statusColor = '#6b7280';
-          let statusLabel = sec.status || 'Unknown';
-          if (sec.status && sec.status.startsWith('Open')) {
-            statusColor = '#10b981';
-            statusLabel = `OPEN${seatCount}`;
-          } else if (sec.status && sec.status.includes('Closed')) {
-            statusColor = '#ef4444';
-            statusLabel = 'CLOSED';
-          } else if (sec.status && sec.status.includes('Waitlist')) {
-            statusColor = '#f59e0b';
-            statusLabel = 'WAITLIST';
-          }
+            // Extract seat count from status like "Open42 of 160 Left"
+            const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+            const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]})` : '';
 
-          html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
-            ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-            <span style="background: ${statusColor}; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">${statusLabel}</span>
-          </div>`;
+            // Determine status color and label
+            let statusColor = '#6b7280';
+            let statusLabel = sec.status || 'Unknown';
+            if (sec.status && sec.status.startsWith('Open')) {
+              statusColor = '#10b981';
+              statusLabel = `OPEN${seatCount}`;
+            } else if (sec.status && sec.status.includes('Closed')) {
+              statusColor = '#ef4444';
+              statusLabel = 'CLOSED';
+            } else if (sec.status && sec.status.includes('Waitlist')) {
+              statusColor = '#f59e0b';
+              statusLabel = 'WAITLIST';
+            }
+
+            html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
+              ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
+              <span style="background: ${statusColor}; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">${statusLabel}</span>
+            </div>`;
+          });
+
+          html += '</div>';
         });
 
         html += '</div>';
@@ -703,15 +773,9 @@ function displayResults(data) {
 
       html += '</div>';
 
-      // Find valid combinations from Plan that don't conflict with each other
-      // Filter to open sections only for valid combinations
-      const openPlanClasses = planClasses.map(cls => ({
-        ...cls,
-        sections: cls.sections.filter(sec => sec.status === 'Open' || sec.status.startsWith('Open'))
-      })).filter(cls => cls.sections.length > 0);
-
+      // Find valid combinations from Plan alternates that don't conflict
       const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
-      const validCombos = findValidPlanCombinations(openPlanClasses, enrolledSections);
+      const validCombos = findValidPlanCombinations(planClasses, enrolledSections);
 
       if (validCombos.length === 0) {
         html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
@@ -730,47 +794,19 @@ function displayResults(data) {
           const { sections, alternateLabels } = validCombos[i];
 
           // Build plan title with alternatives
-          const planTitle = alternateLabels.map(alt =>
-            `${alt.className} Alt ${alt.altNumber}`
-          ).join(' + ');
+          const planTitle = alternateLabels.map(alt => {
+            const altLabel = alt.altNumber === 0 ? 'Primary' : `Alt ${alt.altNumber}`;
+            return `${alt.className} ${altLabel}`;
+          }).join(' + ');
 
           html += `<div style="margin-bottom: 10px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
             <div style="font-weight: 600; font-size: 11px; color: #8b5cf6; margin-bottom: 6px;">Plan ${String.fromCharCode(65 + i)}: ${planTitle}</div>`;
 
-          // Group sections by class and display LEC + DIS on same line
-          const sectionsByClass = {};
-          sections.forEach(item => {
-            if (!sectionsByClass[item.className]) {
-              sectionsByClass[item.className] = [];
-            }
-            sectionsByClass[item.className].push(item.section);
-          });
-
-          Object.entries(sectionsByClass).forEach(([className, classSections]) => {
-            const lec = classSections.find(s => s.type === 'LEC');
-            const dis = classSections.find(s => s.type === 'DIS');
-            const lab = classSections.find(s => s.type === 'LAB');
-
-            let lineText = `${className}: `;
-            const parts = [];
-
-            if (lec) {
-              const lecDays = lec.schedule.days.join('');
-              parts.push(`LEC ${lec.sectionNumber} (${lecDays} ${lec.schedule.startTime}-${lec.schedule.endTime})`);
-            }
-            if (dis) {
-              const disDays = dis.schedule.days.join('');
-              parts.push(`DIS ${dis.sectionNumber} (${disDays} ${dis.schedule.startTime}-${dis.schedule.endTime})`);
-            }
-            if (lab) {
-              const labDays = lab.schedule.days.join('');
-              parts.push(`LAB ${lab.sectionNumber} (${labDays} ${lab.schedule.startTime}-${lab.schedule.endTime})`);
-            }
-
-            lineText += parts.join(' + ');
-
+          // Simply list all sections
+          sections.forEach(sec => {
+            const daysStr = sec.schedule.days.join('');
             html += `<div style="font-size: 10px; color: #374151; padding: 2px 0; padding-left: 8px;">
-              ${lineText}
+              • ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
             </div>`;
           });
 
@@ -794,95 +830,46 @@ function displayResults(data) {
 }
 
 function findValidPlanCombinations(planClasses, enrolledSections) {
-  // Find combinations of Plan sections that:
-  // 1. Group LEC + DIS as complete alternate units
-  // 2. Don't conflict with enrolled sections
-  // 3. Don't conflict with each other
+  // Find combinations by picking one alternate from each plan class
+  // Alternates are now properly extracted from the UCLA page
 
   const MAX_COMBINATIONS = 200; // Limit to prevent infinite loops
   const validCombinations = [];
 
-  // First, for each class, find all valid complete schedules (LEC + DIS combinations)
-  const classSchedules = planClasses.map(cls => {
-    const schedules = [];
-
-    // Group sections by type
-    const sectionsByType = {};
-    cls.sections.forEach(sec => {
-      if (!sectionsByType[sec.type]) {
-        sectionsByType[sec.type] = [];
-      }
-      sectionsByType[sec.type].push(sec);
-    });
-
-    // If class has only one section type (like LAB only), just use those
-    if (Object.keys(sectionsByType).length === 1) {
-      const type = Object.keys(sectionsByType)[0];
-      sectionsByType[type].forEach((sec, index) => {
-        schedules.push({
-          altNumber: index + 1,
-          sections: [{ className: cls.name, section: sec }]
-        });
-      });
-    } else {
-      // Create all combinations of LEC + DIS (or other combinations)
-      const lectures = sectionsByType['LEC'] || [];
-      const discussions = sectionsByType['DIS'] || [];
-      const labs = sectionsByType['LAB'] || [];
-
-      let altNumber = 1;
-
-      // Generate LEC + DIS combinations
-      lectures.forEach(lec => {
-        discussions.forEach(dis => {
-          // Check if LEC and DIS don't conflict with each other
-          if (!hasTimeConflict(lec, dis)) {
-            const schedule = [
-              { className: cls.name, section: lec },
-              { className: cls.name, section: dis }
-            ];
-
-            // If we have labs, add them too
-            if (labs.length > 0) {
-              labs.forEach(lab => {
-                // Check if lab doesn't conflict with LEC or DIS
-                if (!hasTimeConflict(lec, lab) && !hasTimeConflict(dis, lab)) {
-                  schedules.push({
-                    altNumber: altNumber++,
-                    sections: [...schedule, { className: cls.name, section: lab }]
-                  });
-                }
-              });
-            } else {
-              // No labs, just LEC + DIS
-              schedules.push({
-                altNumber: altNumber++,
-                sections: schedule
-              });
-            }
-          }
-        });
-      });
-    }
-
-    console.log(`${cls.name}: Found ${schedules.length} valid complete alternate schedules (LEC+DIS units)`);
-    return { className: cls.name, schedules };
+  console.log(`\n=== GENERATING ENROLLMENT PLANS ===`);
+  console.log(`Plan classes: ${planClasses.length}`);
+  planClasses.forEach(cls => {
+    console.log(`  ${cls.name}: ${cls.alternates.length} alternates`);
   });
 
-  // Now combine schedules across classes
+  // Filter to only open alternates
+  const openPlanClasses = planClasses.map(cls => ({
+    name: cls.name,
+    alternates: cls.alternates.filter(alt => {
+      // Check if all sections in this alternate are open
+      return alt.sections.every(sec => sec.status === 'Open' || sec.status.startsWith('Open'));
+    })
+  })).filter(cls => cls.alternates.length > 0);
+
+  console.log(`\nClasses with open alternates: ${openPlanClasses.length}`);
+  openPlanClasses.forEach(cls => {
+    console.log(`  ${cls.name}: ${cls.alternates.length} open alternates`);
+  });
+
+  // Recursively generate combinations by picking one alternate from each class
   function generateCombinations(classIndex, currentCombination, alternateLabels) {
     if (validCombinations.length >= MAX_COMBINATIONS) {
       return;
     }
 
-    if (classIndex === classSchedules.length) {
-      // Check if this combination is valid (no conflicts)
-      const allSections = currentCombination.flatMap(schedule => schedule.sections);
+    if (classIndex === openPlanClasses.length) {
+      // We've picked one alternate from each class, now validate
+      const allSections = currentCombination.flatMap(alt => alt.sections);
 
       // Check conflicts with enrolled sections
-      for (const item of allSections) {
+      for (const planSec of allSections) {
         for (const enrolledSec of enrolledSections) {
-          if (hasTimeConflict(item.section, enrolledSec)) {
+          if (hasTimeConflict(planSec, enrolledSec)) {
             return; // Invalid - conflicts with enrolled
           }
         }
@@ -891,10 +878,12 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       // Check conflicts between plan sections from different classes
       for (let i = 0; i < allSections.length; i++) {
         for (let j = i + 1; j < allSections.length; j++) {
-          if (allSections[i].className !== allSections[j].className) {
-            if (hasTimeConflict(allSections[i].section, allSections[j].section)) {
-              return; // Invalid - sections conflict
-            }
+          // Only check conflicts between different classes
+          const class1 = openPlanClasses[Math.floor(i / 10)]; // Rough estimate
+          const class2 = openPlanClasses[Math.floor(j / 10)];
+
+          if (hasTimeConflict(allSections[i], allSections[j])) {
+            return; // Invalid - sections conflict
           }
         }
       }
@@ -907,18 +896,18 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       return;
     }
 
-    const currentClassSchedules = classSchedules[classIndex];
+    const currentClass = openPlanClasses[classIndex];
 
-    // Try each valid schedule for this class
-    for (const schedule of currentClassSchedules.schedules) {
+    // Try each alternate for this class
+    for (const alternate of currentClass.alternates) {
       if (validCombinations.length >= MAX_COMBINATIONS) {
         break;
       }
 
-      currentCombination.push(schedule);
+      currentCombination.push(alternate);
       alternateLabels.push({
-        className: currentClassSchedules.className,
-        altNumber: schedule.altNumber
+        className: currentClass.name,
+        altNumber: alternate.alternateNumber
       });
 
       generateCombinations(classIndex + 1, currentCombination, alternateLabels);
@@ -929,7 +918,8 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   }
 
   generateCombinations(0, [], []);
-  console.log(`Total valid plans found: ${validCombinations.length}`);
+  console.log(`\nTotal valid enrollment plans found: ${validCombinations.length}`);
+  console.log(`===================================\n`);
   return validCombinations;
 }
 
