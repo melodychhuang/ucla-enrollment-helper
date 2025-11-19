@@ -161,21 +161,53 @@ async function expandAllAlternates() {
 
   console.log('=== EXPANDING ALTERNATES ===');
 
-  // Find all alternate toggle buttons (id starts with "altTog")
-  const altButtons = Array.from(document.querySelectorAll('button[id^="altTog"]'));
-  console.log(`Found ${altButtons.length} alternate toggle buttons`);
+  // Try multiple selectors to find ALL alternate toggle buttons
+  const selectors = [
+    'button[id^="altTog"]',           // Standard alternate toggle
+    'button[id*="altTog"]',           // Contains altTog anywhere
+    'button:contains("Show")',        // Buttons with "Show" text
+    'a[id^="altTog"]',                // Links with altTog (sometimes used instead of buttons)
+    'button.alternate-toggle',        // Class-based selector
+    '[id^="altTog"]'                  // Any element with altTog
+  ];
+
+  const allButtons = new Set();
+  selectors.forEach(selector => {
+    try {
+      const elements = document.querySelectorAll(selector);
+      elements.forEach(el => {
+        // Only add if it's clickable and related to alternates
+        if (el.textContent.toLowerCase().includes('show') ||
+            el.textContent.toLowerCase().includes('alternate') ||
+            el.id.includes('altTog')) {
+          allButtons.add(el);
+        }
+      });
+    } catch (e) {
+      // Selector might not be valid, skip it
+    }
+  });
+
+  const altButtons = Array.from(allButtons);
+  console.log(`Found ${altButtons.length} potential alternate toggle buttons`);
+  altButtons.forEach(btn => console.log(`  - ${btn.id || 'no-id'}: "${btn.textContent.trim().substring(0, 30)}"`));
 
   let expandedCount = 0;
 
   for (const btn of altButtons) {
-    // Check if button is showing "+" icon (collapsed)
-    const plusIcon = btn.querySelector('.icon-plus');
-    if (plusIcon) {
-      console.log(`Expanding alternates: ${btn.id}`);
+    // Check if button text contains "Show" (meaning it's collapsed)
+    const btnText = btn.textContent.trim().toLowerCase();
+    const hasShowText = btnText.includes('show');
+
+    // Also check for plus icon
+    const plusIcon = btn.querySelector('.icon-plus') || btn.querySelector('[class*="plus"]');
+
+    if (hasShowText || plusIcon) {
+      console.log(`Clicking: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 30)}"`);
       btn.click();
       expandedCount++;
       // Wait a bit for the alternates to expand
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise(resolve => setTimeout(resolve, 150));
     }
   }
 
@@ -183,12 +215,17 @@ async function expandAllAlternates() {
 
   // Verify all are now expanded and set flag
   setTimeout(() => {
-    const stillCollapsed = document.querySelectorAll('button[id^="altTog"] .icon-plus');
+    const stillCollapsed = Array.from(allButtons).filter(btn => {
+      const btnText = btn.textContent.trim().toLowerCase();
+      return btnText.includes('show');
+    });
+
     if (stillCollapsed.length === 0) {
       console.log('✓ All alternates verified as expanded');
       alternatesExpanded = true; // Set flag to stop checking
     } else {
-      console.log(`⚠ Still ${stillCollapsed.length} collapsed alternates remaining`);
+      console.log(`⚠ Still ${stillCollapsed.length} collapsed alternates remaining:`);
+      stillCollapsed.forEach(btn => console.log(`    - ${btn.textContent.trim()}`));
       // Set flag anyway after one attempt
       alternatesExpanded = true;
     }
@@ -216,12 +253,11 @@ function getSubjectCode(subjectName) {
 }
 
 function extractClasses() {
-  // Extract TWO separate lists:
-  // 1. Study List (enrolled - fixed constraints)
-  // 2. Plan (available sections - options to choose from)
+  // Extract all classes - enrolled sections are just one alternate among many
+  // Users can switch from enrolled alternates to other open alternates
 
-  const enrolledClasses = []; // From Study List - these are fixed
-  const planClasses = []; // From Plan - these have alternatives
+  const enrolledClasses = []; // Track which classes have enrolled sections
+  const planClasses = []; // All classes with their alternates (including enrolled ones)
 
   // Build a map of class indices to class names FIRST
   const classNameMap = new Map();
@@ -298,30 +334,34 @@ function extractClasses() {
     const hasEnrollIcon = row.querySelector('.icon-ok') !== null;
     const isEnrolled = hasEnrollIcon && !isInAlternatePanel;
 
+    // Mark the section as enrolled if it is
+    section.isEnrolled = isEnrolled;
+
     if (isEnrolled) {
-      // Add to Study List (enrolled) - these are current enrollments
+      // Track which classes have enrolled sections (for display purposes)
       if (!enrolledMap.has(className)) {
         enrolledMap.set(className, []);
       }
       enrolledMap.get(className).push(section);
       console.log(`✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
-    } else {
-      // Add to Plan (available alternatives)
-      // Group by class and alternate number
-      if (!planMap.has(className)) {
-        planMap.set(className, new Map()); // Map of alternate numbers to sections
-      }
-      const classAlternates = planMap.get(className);
-      if (!classAlternates.has(alternateNumber)) {
-        classAlternates.set(alternateNumber, []);
-      }
-      classAlternates.get(alternateNumber).push(section);
+    }
 
-      if (alternateNumber === 0) {
-        console.log(`○ PLAN (Primary): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
-      } else {
-        console.log(`○ PLAN (Alt ${alternateNumber}): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
-      }
+    // Add to Plan map - ALL sections (enrolled and plan) grouped by class and alternate
+    if (!planMap.has(className)) {
+      planMap.set(className, new Map()); // Map of alternate numbers to sections
+    }
+    const classAlternates = planMap.get(className);
+    if (!classAlternates.has(alternateNumber)) {
+      classAlternates.set(alternateNumber, []);
+    }
+    classAlternates.get(alternateNumber).push(section);
+
+    if (isEnrolled) {
+      console.log(`  → Also added to planMap for alternate switching`);
+    } else if (alternateNumber === 0) {
+      console.log(`○ PLAN (Primary): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+    } else {
+      console.log(`○ PLAN (Alt ${alternateNumber}): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
     }
   });
 
@@ -700,10 +740,13 @@ function displayResults(data) {
   if (enrolledClasses.length === 0 && planClasses.length === 0) {
     html = '<div class="eh-status">❌ No classes found. Make sure you\'re on the Class Planner page.</div>';
   } else {
-    // Show enrolled classes (Study List - FIXED)
+    // Show currently enrolled classes (can be changed)
     if (enrolledClasses.length > 0) {
       html += `<div class="eh-section" style="border-left-color: #10b981;">
-        <div class="eh-section-title">✅ Your Current Schedule (Enrolled)</div>`;
+        <div class="eh-section-title">✅ Currently Enrolled (Changeable)</div>
+        <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
+          These are your current enrollments. You can switch to other alternates if they're open.
+        </div>`;
 
       enrolledClasses.forEach(cls => {
         html += `<div style="margin-bottom: 8px;">
@@ -713,6 +756,7 @@ function displayResults(data) {
           const daysStr = sec.schedule.days.join('');
           html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
             ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
+            <span style="background: #10b981; color: white; padding: 2px 6px; border-radius: 3px; font-size: 8px; margin-left: 4px;">ENROLLED</span>
           </div>`;
         });
 
@@ -738,18 +782,28 @@ function displayResults(data) {
         planClass.alternates.forEach(alt => {
           const altLabel = alt.alternateNumber === 0 ? 'Primary Plan' : `Alternate ${alt.alternateNumber}`;
 
-          // Check if all sections are open
-          const allOpen = alt.sections.every(sec => sec.status === 'Open' || sec.status.startsWith('Open'));
+          // Check if this alternate is currently enrolled
+          const isEnrolled = alt.sections.every(sec => sec.isEnrolled);
 
-          // Check conflicts with enrolled
+          // Check if all sections are open (or enrolled - enrolled sections count as "available")
+          const allOpen = alt.sections.every(sec =>
+            sec.status === 'Open' ||
+            sec.status.startsWith('Open') ||
+            sec.isEnrolled
+          );
+
+          // Check conflicts with OTHER enrolled classes (not this one)
           let hasConflict = false;
           let conflictDetail = '';
 
           for (const planSec of alt.sections) {
             for (const enrolledSec of enrolledSections) {
+              // Skip if this is the same class (we're checking if we can switch within this class)
+              const enrolledClass = enrolledClasses.find(c => c.sections.includes(enrolledSec));
+              if (enrolledClass.name === planClass.name) continue;
+
               if (hasTimeConflict(planSec, enrolledSec)) {
                 hasConflict = true;
-                const enrolledClass = enrolledClasses.find(c => c.sections.includes(enrolledSec));
                 conflictDetail = `${planSec.type} ${planSec.sectionNumber} conflicts with ${enrolledClass.name} ${enrolledSec.type} ${enrolledSec.sectionNumber} (${enrolledSec.schedule.days.join('')} ${enrolledSec.schedule.startTime})`;
                 break;
               }
@@ -760,9 +814,9 @@ function displayResults(data) {
           const status = !allOpen ? 'CLOSED' : hasConflict ? 'CONFLICT' : 'VIABLE';
 
           if (status === 'VIABLE') {
-            viableAlternates.push({ alt, altLabel });
+            viableAlternates.push({ alt, altLabel, isEnrolled });
           } else {
-            blockedAlternates.push({ alt, altLabel, reason: !allOpen ? 'Class full' : conflictDetail });
+            blockedAlternates.push({ alt, altLabel, reason: !allOpen ? 'Class full' : conflictDetail, isEnrolled });
           }
         });
 
@@ -773,9 +827,11 @@ function displayResults(data) {
               ✔ ${viableAlternates.length} Viable Option${viableAlternates.length > 1 ? 's' : ''}
             </div>`;
 
-          viableAlternates.forEach(({ alt, altLabel }) => {
-            html += `<div style="margin: 6px 0; padding: 6px; background: white; border-radius: 4px; border-left: 3px solid #10b981;">
-              <div style="font-size: 10px; font-weight: 600; color: #047857;">${altLabel}</div>`;
+          viableAlternates.forEach(({ alt, altLabel, isEnrolled }) => {
+            const enrolledBadge = isEnrolled ? ' <span style="background: #10b981; color: white; padding: 1px 4px; border-radius: 3px; font-size: 8px;">CURRENT</span>' : '';
+
+            html += `<div style="margin: 6px 0; padding: 6px; background: ${isEnrolled ? '#d1fae5' : 'white'}; border-radius: 4px; border-left: 3px solid ${isEnrolled ? '#047857' : '#10b981'};">
+              <div style="font-size: 10px; font-weight: 600; color: #047857;">${altLabel}${enrolledBadge}</div>`;
 
             alt.sections.forEach(sec => {
               const daysStr = sec.schedule.days.join('');
@@ -903,12 +959,16 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
     console.log(`  ${cls.name}: ${cls.alternates.length} alternates`);
   });
 
-  // Filter to only open alternates
+  // Filter to only open alternates (or enrolled - enrolled sections count as available)
   const openPlanClasses = planClasses.map(cls => ({
     name: cls.name,
     alternates: cls.alternates.filter(alt => {
-      // Check if all sections in this alternate are open
-      return alt.sections.every(sec => sec.status === 'Open' || sec.status.startsWith('Open'));
+      // Check if all sections in this alternate are open OR enrolled
+      return alt.sections.every(sec =>
+        sec.status === 'Open' ||
+        sec.status.startsWith('Open') ||
+        sec.isEnrolled
+      );
     })
   })).filter(cls => cls.alternates.length > 0);
 
@@ -927,24 +987,30 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       // We've picked one alternate from each class, now validate
       const allSections = currentCombination.flatMap(alt => alt.sections);
 
-      // Check conflicts with enrolled sections
-      for (const planSec of allSections) {
-        for (const enrolledSec of enrolledSections) {
-          if (hasTimeConflict(planSec, enrolledSec)) {
-            return; // Invalid - conflicts with enrolled
-          }
-        }
-      }
+      // Check conflicts between sections from DIFFERENT classes
+      // We pick one alternate per class, so sections within the same class won't conflict
+      // We need to track which class each section belongs to
+      let sectionIndex = 0;
+      const sectionsWithClass = [];
 
-      // Check conflicts between plan sections from different classes
-      for (let i = 0; i < allSections.length; i++) {
-        for (let j = i + 1; j < allSections.length; j++) {
-          // Only check conflicts between different classes
-          const class1 = openPlanClasses[Math.floor(i / 10)]; // Rough estimate
-          const class2 = openPlanClasses[Math.floor(j / 10)];
+      currentCombination.forEach((alt, classIdx) => {
+        alt.sections.forEach(sec => {
+          sectionsWithClass.push({
+            section: sec,
+            classIndex: classIdx,
+            className: openPlanClasses[classIdx].name
+          });
+        });
+      });
 
-          if (hasTimeConflict(allSections[i], allSections[j])) {
-            return; // Invalid - sections conflict
+      // Check conflicts between sections from different classes
+      for (let i = 0; i < sectionsWithClass.length; i++) {
+        for (let j = i + 1; j < sectionsWithClass.length; j++) {
+          // Only check conflicts if they're from different classes
+          if (sectionsWithClass[i].classIndex !== sectionsWithClass[j].classIndex) {
+            if (hasTimeConflict(sectionsWithClass[i].section, sectionsWithClass[j].section)) {
+              return; // Invalid - sections from different classes conflict
+            }
           }
         }
       }
