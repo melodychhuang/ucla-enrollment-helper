@@ -386,9 +386,16 @@ function extractClasses() {
 
   // Convert planMap (Map<className, Map<altNum, sections[]>>) to array
   planMap.forEach((alternatesMap, className) => {
+    console.log(`\n[ALTERNATE DEBUG] Processing ${className}`);
+
     // Convert the alternates map to an array of alternate objects
     const alternates = [];
     alternatesMap.forEach((sections, altNumber) => {
+      console.log(`  → Alternate ${altNumber}: ${sections.length} sections`);
+      sections.forEach(sec => {
+        console.log(`      - ${sec.type} ${sec.sectionNumber}`);
+      });
+
       alternates.push({
         alternateNumber: altNumber,
         sections: sections
@@ -397,6 +404,21 @@ function extractClasses() {
 
     // Sort alternates by number (0 first, then 1, 2, 3...)
     alternates.sort((a, b) => a.alternateNumber - b.alternateNumber);
+
+    console.log(`  Before renumbering: ${alternates.map(a => a.alternateNumber).join(', ')}`);
+
+    // RENUMBER alternates sequentially starting from 0
+    // This fixes any gaps in the numbering (e.g., 0, 2, 4 -> 0, 1, 2)
+    alternates.forEach((alt, idx) => {
+      const oldNum = alt.alternateNumber;
+      alt.alternateNumber = idx;
+      if (oldNum !== idx) {
+        console.log(`  Renumbered: ${oldNum} → ${idx}`);
+      }
+    });
+
+    console.log(`  After renumbering: ${alternates.map(a => a.alternateNumber).join(', ')}`);
+    console.log(`  Final count: ${alternates.length} alternates`);
 
     planClasses.push({
       name: className,
@@ -455,17 +477,28 @@ function extractSectionFromRow(row, classNameMap) {
     let alternateNumber = 0; // 0 = primary/main plan, 1+ = alternates
     const altPanel = row.closest('div[id^="altPanel"]');
 
+    console.log(`\n[EXTRACT DEBUG] Processing ${className} ${sectionText}`);
+    console.log(`  Row ID: ${rowId}`);
+    console.log(`  In altPanel: ${altPanel ? altPanel.id : 'NO'}`);
+
     if (altPanel) {
       // This section is within an alternate panel
       // Look backwards in the DOM to find the "Alternate X:" label
       let current = altPanel;
+      console.log(`  Searching for Alternate label...`);
+
       while (current) {
         const altLabels = current.querySelectorAll('p[id^="crsLabel"]');
+        console.log(`    Checking element (${altLabels.length} labels found)`);
+
         for (let i = altLabels.length - 1; i >= 0; i--) {
           const labelText = altLabels[i].textContent;
+          console.log(`      Label ${i}: "${labelText.substring(0, 50)}"`);
+
           const altMatch = labelText.match(/Alternate\s+(\d+):/);
           if (altMatch) {
             alternateNumber = parseInt(altMatch[1]);
+            console.log(`    ✓ FOUND: Alternate ${alternateNumber}`);
             break;
           }
         }
@@ -475,14 +508,20 @@ function extractSectionFromRow(row, classNameMap) {
 
       // Fallback: try to get from panel ID or other indicators
       if (alternateNumber === 0) {
+        console.log(`  ⚠️ No "Alternate X:" label found, using fallback`);
         // Check if we can infer from the panel structure
         const allAltPanels = Array.from(document.querySelectorAll('div[id^="altPanel"]'));
         const panelIndex = allAltPanels.indexOf(altPanel);
+        console.log(`    Panel ${panelIndex + 1} of ${allAltPanels.length} total alt panels`);
+
         if (panelIndex >= 0) {
           // Estimate based on panel order (this is a fallback)
           alternateNumber = Math.floor(panelIndex / 2) + 1; // Rough estimate
+          console.log(`    → Estimated as Alternate ${alternateNumber} (THIS MAY BE WRONG)`);
         }
       }
+    } else {
+      console.log(`  → Primary plan (not in altPanel)`);
     }
 
     // Parse section number and type
