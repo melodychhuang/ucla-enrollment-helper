@@ -703,17 +703,16 @@ function displayResults(data) {
     // Show enrolled classes (Study List - FIXED)
     if (enrolledClasses.length > 0) {
       html += `<div class="eh-section" style="border-left-color: #10b981;">
-        <div class="eh-section-title">✅ Enrolled (Study List) - ${enrolledClasses.length} classes</div>`;
+        <div class="eh-section-title">✅ Your Current Schedule (Enrolled)</div>`;
 
       enrolledClasses.forEach(cls => {
         html += `<div style="margin-bottom: 8px;">
           <strong style="font-size: 11px;">${cls.name}</strong>`;
 
         cls.sections.forEach(sec => {
-          const daysStr = sec.schedule.days.join(', ');
+          const daysStr = sec.schedule.days.join('');
           html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
             ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-            <span style="background: #10b981; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">ENROLLED</span>
           </div>`;
         });
 
@@ -723,91 +722,142 @@ function displayResults(data) {
       html += '</div>';
     }
 
-    // Show plan classes (including all alternates regardless of status)
+    // SMART COMPATIBILITY ANALYSIS
     if (planClasses.length > 0) {
-      html += `<div class="eh-section" style="border-left-color: #3b82f6;">
-        <div class="eh-section-title">📋 Plan (All Sections) - ${planClasses.length} classes</div>`;
+      const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
 
-      planClasses.forEach(cls => {
-        html += `<div style="margin-bottom: 12px;">
-          <strong style="font-size: 11px;">${cls.name}</strong>`;
+      // Analyze each plan class
+      planClasses.forEach(planClass => {
+        html += `<div class="eh-section" style="border-left-color: #3b82f6; margin-top: 16px;">
+          <div class="eh-section-title">📋 ${planClass.name} Compatibility Analysis</div>`;
 
-        // Show each alternate
-        cls.alternates.forEach(alt => {
+        // Check each alternate for conflicts with enrolled
+        const viableAlternates = [];
+        const blockedAlternates = [];
+
+        planClass.alternates.forEach(alt => {
           const altLabel = alt.alternateNumber === 0 ? 'Primary Plan' : `Alternate ${alt.alternateNumber}`;
-          html += `<div style="margin-top: 6px; padding-left: 8px;">
-            <div style="font-size: 10px; font-weight: 600; color: #6b7280; margin-bottom: 2px;">${altLabel}:</div>`;
 
-          alt.sections.forEach(sec => {
-            const daysStr = sec.schedule.days.join(', ');
+          // Check if all sections are open
+          const allOpen = alt.sections.every(sec => sec.status === 'Open' || sec.status.startsWith('Open'));
 
-            // Extract seat count from status like "Open42 of 160 Left"
-            const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
-            const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]})` : '';
+          // Check conflicts with enrolled
+          let hasConflict = false;
+          let conflictDetail = '';
 
-            // Determine status color and label
-            let statusColor = '#6b7280';
-            let statusLabel = sec.status || 'Unknown';
-            if (sec.status && sec.status.startsWith('Open')) {
-              statusColor = '#10b981';
-              statusLabel = `OPEN${seatCount}`;
-            } else if (sec.status && sec.status.includes('Closed')) {
-              statusColor = '#ef4444';
-              statusLabel = 'CLOSED';
-            } else if (sec.status && sec.status.includes('Waitlist')) {
-              statusColor = '#f59e0b';
-              statusLabel = 'WAITLIST';
+          for (const planSec of alt.sections) {
+            for (const enrolledSec of enrolledSections) {
+              if (hasTimeConflict(planSec, enrolledSec)) {
+                hasConflict = true;
+                const enrolledClass = enrolledClasses.find(c => c.sections.includes(enrolledSec));
+                conflictDetail = `${planSec.type} ${planSec.sectionNumber} conflicts with ${enrolledClass.name} ${enrolledSec.type} ${enrolledSec.sectionNumber} (${enrolledSec.schedule.days.join('')} ${enrolledSec.schedule.startTime})`;
+                break;
+              }
             }
+            if (hasConflict) break;
+          }
 
-            html += `<div class="eh-class" style="padding-left: 12px; font-size: 10px;">
-              ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
-              <span style="background: ${statusColor}; color: white; padding: 2px 6px; border-radius: 3px; font-size: 9px; margin-left: 4px;">${statusLabel}</span>
+          const status = !allOpen ? 'CLOSED' : hasConflict ? 'CONFLICT' : 'VIABLE';
+
+          if (status === 'VIABLE') {
+            viableAlternates.push({ alt, altLabel });
+          } else {
+            blockedAlternates.push({ alt, altLabel, reason: !allOpen ? 'Class full' : conflictDetail });
+          }
+        });
+
+        // Show viable alternates
+        if (viableAlternates.length > 0) {
+          html += `<div style="background: #ecfdf5; padding: 10px; border-radius: 6px; margin-bottom: 10px;">
+            <div style="font-size: 11px; font-weight: 600; color: #059669; margin-bottom: 6px;">
+              ✔ ${viableAlternates.length} Viable Option${viableAlternates.length > 1 ? 's' : ''}
+            </div>`;
+
+          viableAlternates.forEach(({ alt, altLabel }) => {
+            html += `<div style="margin: 6px 0; padding: 6px; background: white; border-radius: 4px; border-left: 3px solid #10b981;">
+              <div style="font-size: 10px; font-weight: 600; color: #047857;">${altLabel}</div>`;
+
+            alt.sections.forEach(sec => {
+              const daysStr = sec.schedule.days.join('');
+              const seatInfo = sec.status.match(/(\d+)\s+of\s+(\d+)\s+Left/);
+              const seatCount = seatInfo ? ` (${seatInfo[1]}/${seatInfo[2]} left)` : '';
+
+              html += `<div style="font-size: 9px; color: #065f46; padding-left: 8px;">
+                • ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}${seatCount}
+              </div>`;
+            });
+
+            html += '</div>';
+          });
+
+          html += '</div>';
+        }
+
+        // Show blocked alternates
+        if (blockedAlternates.length > 0) {
+          html += `<div style="background: #fef2f2; padding: 10px; border-radius: 6px;">
+            <div style="font-size: 11px; font-weight: 600; color: #dc2626; margin-bottom: 6px;">
+              ❌ ${blockedAlternates.length} Unavailable Option${blockedAlternates.length > 1 ? 's' : ''}
+            </div>`;
+
+          blockedAlternates.forEach(({ alt, altLabel, reason }) => {
+            html += `<div style="margin: 4px 0; padding: 4px; font-size: 9px; color: #991b1b;">
+              ${altLabel}: ${reason}
             </div>`;
           });
 
           html += '</div>';
-        });
+        }
 
         html += '</div>';
       });
 
-      html += '</div>';
-
-      // Find valid combinations from Plan alternates that don't conflict
-      const enrolledSections = enrolledClasses.flatMap(cls => cls.sections);
+      // GENERATE COMPATIBLE ENROLLMENT PLANS
       const validCombos = findValidPlanCombinations(planClasses, enrolledSections);
 
-      if (validCombos.length === 0) {
-        html += '<div class="eh-status" style="background: #fef3c7; color: #92400e;">⚠️ No conflict-free Plan combinations found. All Plan sections conflict with your enrolled classes or each other.</div>';
-      } else {
-        // Show valid enrollment combinations
-        html += `<div class="eh-section" style="border-left-color: #8b5cf6;">
-          <div class="eh-section-title">🎯 Recommended Enrollment Plans (${validCombos.length})</div>
+      if (validCombos.length > 0) {
+        html += `<div class="eh-section" style="border-left-color: #8b5cf6; margin-top: 16px;">
+          <div class="eh-section-title">⭐ Top ${Math.min(validCombos.length, 10)} Enrollment Plans</div>
           <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-            Distinct alternative combinations that don't conflict:
+            These combinations work with your current schedule and don't conflict:
           </div>`;
 
-        // Limit display to first 20 combinations
-        const displayLimit = Math.min(validCombos.length, 20);
+        const displayLimit = Math.min(validCombos.length, 10);
 
         for (let i = 0; i < displayLimit; i++) {
           const { sections, alternateLabels } = validCombos[i];
 
-          // Build plan title with alternatives
+          // Build plan label
+          const planLetter = String.fromCharCode(65 + i); // A, B, C...
           const planTitle = alternateLabels.map(alt => {
             const altLabel = alt.altNumber === 0 ? 'Primary' : `Alt ${alt.altNumber}`;
             return `${alt.className} ${altLabel}`;
           }).join(' + ');
 
-          html += `<div style="margin-bottom: 10px; padding: 8px; background: white; border-radius: 4px; border: 1px solid #e5e7eb;">
-            <div style="font-weight: 600; font-size: 11px; color: #8b5cf6; margin-bottom: 6px;">Plan ${String.fromCharCode(65 + i)}: ${planTitle}</div>`;
-
-          // Simply list all sections
-          sections.forEach(sec => {
-            const daysStr = sec.schedule.days.join('');
-            html += `<div style="font-size: 10px; color: #374151; padding: 2px 0; padding-left: 8px;">
-              • ${sec.type} ${sec.sectionNumber}: ${daysStr} ${sec.schedule.startTime}-${sec.schedule.endTime}
+          html += `<div style="margin-bottom: 10px; padding: 10px; background: white; border-radius: 6px; border-left: 4px solid #8b5cf6;">
+            <div style="font-weight: 700; font-size: 11px; color: #7c3aed; margin-bottom: 6px;">
+              🟢 PLAN ${planLetter}
             </div>`;
+
+          // Group by class and show
+          alternateLabels.forEach((altInfo, idx) => {
+            const classSections = sections.filter((_, secIdx) => {
+              // Rough grouping - assuming sections are ordered by class
+              const startIdx = alternateLabels.slice(0, idx).reduce((sum, a) => sum + 2, 0);
+              const endIdx = startIdx + 2;
+              return secIdx >= startIdx && secIdx < endIdx;
+            });
+
+            const altLabel = altInfo.altNumber === 0 ? 'Primary' : `Alt ${altInfo.altNumber}`;
+            html += `<div style="font-size: 10px; color: #4c1d95; margin: 3px 0;">
+              <strong>${altInfo.className} ${altLabel}:</strong>`;
+
+            classSections.forEach(sec => {
+              const daysStr = sec.schedule.days.join('');
+              html += ` ${sec.type} ${sec.sectionNumber} (${daysStr} ${sec.schedule.startTime})`;
+            });
+
+            html += '</div>';
           });
 
           html += '</div>';
@@ -815,15 +865,26 @@ function displayResults(data) {
 
         if (validCombos.length > displayLimit) {
           html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
-            + ${validCombos.length - displayLimit} more plans available
+            + ${validCombos.length - displayLimit} more compatible plans
           </div>`;
         }
 
         html += '</div>';
+      } else {
+        html += `<div class="eh-section" style="border-left-color: #f59e0b; margin-top: 16px;">
+          <div style="background: #fef3c7; padding: 12px; border-radius: 6px;">
+            <div style="font-size: 11px; font-weight: 600; color: #92400e; margin-bottom: 4px;">
+              ⚠️ No Compatible Plans Found
+            </div>
+            <div style="font-size: 10px; color: #78350f;">
+              All plan combinations conflict with your enrolled classes or each other. Try adjusting your current schedule.
+            </div>
+          </div>
+        </div>`;
       }
     }
 
-    html += '<div class="eh-status" style="background: #dbeafe; color: #1e40af;">🔄 Auto-refreshing...</div>';
+    html += '<div class="eh-status" style="background: #dbeafe; color: #1e40af; margin-top: 12px;">🔄 Auto-refreshing every second...</div>';
   }
 
   updateContent(html);
