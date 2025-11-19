@@ -483,42 +483,76 @@ function extractSectionFromRow(row, classNameMap) {
 
     if (altPanel) {
       // This section is within an alternate panel
-      // Look backwards in the DOM to find the "Alternate X:" label
-      let current = altPanel;
-      console.log(`  Searching for Alternate label...`);
+      // We need to find the "Alternate X:" label that matches THIS class
+      // Extract the subject code from className (e.g., "STATS" from "STATS 20")
+      const classSubject = className.split(' ')[0]; // "STATS", "CLUSTER", "MATH", etc.
 
-      while (current) {
-        const altLabels = current.querySelectorAll('p[id^="crsLabel"]');
-        console.log(`    Checking element (${altLabels.length} labels found)`);
+      console.log(`  Searching for Alternate label matching subject: ${classSubject}...`);
 
-        for (let i = altLabels.length - 1; i >= 0; i--) {
-          const labelText = altLabels[i].textContent;
-          console.log(`      Label ${i}: "${labelText.substring(0, 50)}"`);
+      // Look for the closest "Alternate X:" label BEFORE this row that matches our subject
+      let current = row;
 
-          const altMatch = labelText.match(/Alternate\s+(\d+):/);
+      // Search upward from the current row
+      while (current && current !== altPanel.parentElement) {
+        // Check if this element has a crsLabel
+        const labels = current.querySelectorAll('p[id^="crsLabel"]');
+
+        for (let i = labels.length - 1; i >= 0; i--) {
+          const labelText = labels[i].textContent;
+          console.log(`    Checking label: "${labelText.substring(0, 60)}"`);
+
+          // Match "Alternate X: Subject"
+          const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
           if (altMatch) {
-            alternateNumber = parseInt(altMatch[1]);
-            console.log(`    ✓ FOUND: Alternate ${alternateNumber}`);
-            break;
+            const altNum = parseInt(altMatch[1]);
+            const labelSubject = altMatch[2].trim();
+
+            // Convert label subject to code (e.g., "Statistics" -> "STATS")
+            const labelSubjectCode = getSubjectCode(labelSubject);
+
+            console.log(`      Alt ${altNum}: "${labelSubject}" -> code "${labelSubjectCode}"`);
+
+            // Check if this label's subject matches our class's subject
+            if (labelSubjectCode === classSubject) {
+              alternateNumber = altNum;
+              console.log(`    ✓ MATCH: Alternate ${alternateNumber} for ${classSubject}`);
+              break;
+            } else {
+              console.log(`      ✗ Skip: "${labelSubjectCode}" ≠ "${classSubject}"`);
+            }
           }
         }
+
         if (alternateNumber > 0) break;
         current = current.previousElementSibling;
       }
 
-      // Fallback: try to get from panel ID or other indicators
+      // Fallback: try searching the entire altPanel
       if (alternateNumber === 0) {
-        console.log(`  ⚠️ No "Alternate X:" label found, using fallback`);
-        // Check if we can infer from the panel structure
-        const allAltPanels = Array.from(document.querySelectorAll('div[id^="altPanel"]'));
-        const panelIndex = allAltPanels.indexOf(altPanel);
-        console.log(`    Panel ${panelIndex + 1} of ${allAltPanels.length} total alt panels`);
+        console.log(`  ⚠️ No matching label found nearby, searching entire panel...`);
+        const allLabels = altPanel.querySelectorAll('p[id^="crsLabel"]');
 
-        if (panelIndex >= 0) {
-          // Estimate based on panel order (this is a fallback)
-          alternateNumber = Math.floor(panelIndex / 2) + 1; // Rough estimate
-          console.log(`    → Estimated as Alternate ${alternateNumber} (THIS MAY BE WRONG)`);
+        for (let i = allLabels.length - 1; i >= 0; i--) {
+          const labelText = allLabels[i].textContent;
+          const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
+
+          if (altMatch) {
+            const altNum = parseInt(altMatch[1]);
+            const labelSubject = altMatch[2].trim();
+            const labelSubjectCode = getSubjectCode(labelSubject);
+
+            if (labelSubjectCode === classSubject) {
+              alternateNumber = altNum;
+              console.log(`    ✓ Found in panel: Alternate ${alternateNumber} for ${classSubject}`);
+              break;
+            }
+          }
         }
+      }
+
+      if (alternateNumber === 0) {
+        console.log(`  ⚠️ Still no match - defaulting to Alternate 1`);
+        alternateNumber = 1; // Default to 1 instead of using problematic estimation
       }
     } else {
       console.log(`  → Primary plan (not in altPanel)`);
