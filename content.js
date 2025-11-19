@@ -794,7 +794,7 @@ function displayResults(data) {
         const blockedAlternates = [];
 
         planClass.alternates.forEach(alt => {
-          const altLabel = alt.alternateNumber === 0 ? 'Primary Plan' : `Alternate ${alt.alternateNumber}`;
+          const altLabel = alt.alternateNumber === 0 ? `${planClass.name} Primary Plan` : `${planClass.name} Alternate ${alt.alternateNumber}`;
 
           // Check if this alternate is currently enrolled
           const isEnrolled = alt.sections.every(sec => sec.isEnrolled);
