@@ -161,36 +161,38 @@ async function expandAllAlternates() {
 
   console.log('=== EXPANDING ALTERNATES ===');
 
-  // Try multiple selectors to find ALL alternate toggle buttons
-  const selectors = [
-    'button[id^="altTog"]',           // Standard alternate toggle
-    'button[id*="altTog"]',           // Contains altTog anywhere
-    'button:contains("Show")',        // Buttons with "Show" text
-    'a[id^="altTog"]',                // Links with altTog (sometimes used instead of buttons)
-    'button.alternate-toggle',        // Class-based selector
-    '[id^="altTog"]'                  // Any element with altTog
-  ];
-
+  // Find ALL elements that could be alternate toggles
   const allButtons = new Set();
-  selectors.forEach(selector => {
+
+  // Method 1: Find by ID patterns
+  const idPatterns = ['button[id^="altTog"]', 'a[id^="altTog"]', '[id^="altTog"]'];
+  idPatterns.forEach(selector => {
     try {
-      const elements = document.querySelectorAll(selector);
-      elements.forEach(el => {
-        // Only add if it's clickable and related to alternates
-        if (el.textContent.toLowerCase().includes('show') ||
-            el.textContent.toLowerCase().includes('alternate') ||
-            el.id.includes('altTog')) {
-          allButtons.add(el);
-        }
-      });
-    } catch (e) {
-      // Selector might not be valid, skip it
+      document.querySelectorAll(selector).forEach(el => allButtons.add(el));
+    } catch (e) {}
+  });
+
+  // Method 2: Find all buttons and check their text content
+  document.querySelectorAll('button').forEach(btn => {
+    const text = btn.textContent.toLowerCase();
+    if (text.includes('show') && (text.includes('alternate') || text.includes('alt'))) {
+      allButtons.add(btn);
+    }
+  });
+
+  // Method 3: Find all links that might toggle alternates
+  document.querySelectorAll('a').forEach(link => {
+    const text = link.textContent.toLowerCase();
+    if (text.includes('show') && (text.includes('alternate') || text.includes('alt'))) {
+      allButtons.add(link);
     }
   });
 
   const altButtons = Array.from(allButtons);
-  console.log(`Found ${altButtons.length} potential alternate toggle buttons`);
-  altButtons.forEach(btn => console.log(`  - ${btn.id || 'no-id'}: "${btn.textContent.trim().substring(0, 30)}"`));
+  console.log(`\n=== Found ${altButtons.length} potential alternate toggle buttons ===`);
+  altButtons.forEach(btn => {
+    console.log(`  - ID: ${btn.id || 'none'}, Tag: ${btn.tagName}, Text: "${btn.textContent.trim().substring(0, 50)}"`);
+  });
 
   let expandedCount = 0;
 
@@ -200,21 +202,31 @@ async function expandAllAlternates() {
     const hasShowText = btnText.includes('show');
 
     // Also check for plus icon
-    const plusIcon = btn.querySelector('.icon-plus') || btn.querySelector('[class*="plus"]');
+    const plusIcon = btn.querySelector('.icon-plus') ||
+                     btn.querySelector('[class*="plus"]') ||
+                     (btn.innerHTML && btn.innerHTML.includes('icon-plus'));
 
     if (hasShowText || plusIcon) {
-      console.log(`Clicking: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 30)}"`);
-      btn.click();
-      expandedCount++;
-      // Wait a bit for the alternates to expand
-      await new Promise(resolve => setTimeout(resolve, 150));
+      console.log(`\n➤ CLICKING: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
+      try {
+        btn.click();
+        expandedCount++;
+        // Wait for the alternates to expand
+        await new Promise(resolve => setTimeout(resolve, 200));
+        console.log(`  ✓ Clicked successfully`);
+      } catch (e) {
+        console.log(`  ✗ Click failed:`, e.message);
+      }
+    } else {
+      console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded or not a toggle`);
     }
   }
 
-  console.log(`Expanded ${expandedCount} alternate sections`);
+  console.log(`\n=== Expanded ${expandedCount} alternate sections ===\n`);
 
   // Verify all are now expanded and set flag
   setTimeout(() => {
+    // Re-check which buttons still show "Show" text
     const stillCollapsed = Array.from(allButtons).filter(btn => {
       const btnText = btn.textContent.trim().toLowerCase();
       return btnText.includes('show');
@@ -222,14 +234,16 @@ async function expandAllAlternates() {
 
     if (stillCollapsed.length === 0) {
       console.log('✓ All alternates verified as expanded');
-      alternatesExpanded = true; // Set flag to stop checking
+      alternatesExpanded = true;
     } else {
       console.log(`⚠ Still ${stillCollapsed.length} collapsed alternates remaining:`);
-      stillCollapsed.forEach(btn => console.log(`    - ${btn.textContent.trim()}`));
-      // Set flag anyway after one attempt
+      stillCollapsed.forEach(btn => {
+        console.log(`    - ${btn.id}: "${btn.textContent.trim()}"`);
+      });
+      // Set flag anyway after one attempt to avoid infinite loops
       alternatesExpanded = true;
     }
-  }, 500);
+  }, 600);
 }
 
 function getSubjectCode(subjectName) {
