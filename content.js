@@ -263,7 +263,29 @@ function getSubjectCode(subjectName) {
     // Add more as needed
   };
 
-  return subjectMap[subjectName] || subjectName.substring(0, 1).toUpperCase();
+  // Exact match
+  if (subjectMap[subjectName]) {
+    return subjectMap[subjectName];
+  }
+
+  // Try partial match (case insensitive)
+  const lowerName = subjectName.toLowerCase();
+  for (const [fullName, code] of Object.entries(subjectMap)) {
+    if (fullName.toLowerCase().includes(lowerName) || lowerName.includes(fullName.toLowerCase())) {
+      console.log(`    [getSubjectCode] Partial match: "${subjectName}" matched "${fullName}" -> "${code}"`);
+      return code;
+    }
+  }
+
+  // If it's already a code-like format (short, uppercase), return as-is
+  if (subjectName.length <= 10 && subjectName === subjectName.toUpperCase()) {
+    console.log(`    [getSubjectCode] Already a code: "${subjectName}"`);
+    return subjectName;
+  }
+
+  // Fallback: return the original name
+  console.log(`    [getSubjectCode] No match found for "${subjectName}", using as-is`);
+  return subjectName;
 }
 
 function extractClasses() {
@@ -279,7 +301,8 @@ function extractClasses() {
   // Class names are in <p> tags with IDs like "crsLabel..."
   // Find all paragraphs with "Class X:" or "Alternate X:" pattern
   const allParagraphs = document.querySelectorAll('p[id^="crsLabel"]');
-  console.log(`Found ${allParagraphs.length} class label paragraphs`);
+  console.log(`\n=== BUILDING CLASS NAME MAP ===`);
+  console.log(`Found ${allParagraphs.length} class label paragraphs\n`);
 
   allParagraphs.forEach((p, index) => {
     const text = p.textContent;
@@ -293,10 +316,14 @@ function extractClasses() {
       const itemNum = match[1]; // "1", "2", etc
       const subject = match[2]; // "Statistics", "Mathematics", etc
 
+      console.log(`[${index}] "${text.substring(0, 50)}"`);
+
       // Get the next sibling paragraph which should have the course number
       const nextP = p.nextElementSibling;
       if (nextP && nextP.tagName === 'P') {
         const courseText = nextP.textContent;
+        console.log(`    Next: "${courseText.substring(0, 50)}"`);
+
         // Pattern: "20 - Introduction to..." or "A - Course Name" or just "A"
         // Match either numbers (20, 32B) or standalone letters (A, M)
         const courseMatch = courseText.match(/^([A-Z]|\d{1,3}[A-Z]?)\s*[-–—]/);
@@ -312,19 +339,23 @@ function extractClasses() {
           classNameMap.set(rowId, className);
 
           if (altMatch) {
-            console.log(`Map: Alternate ${itemNum} (${rowId}) → ${className}`);
+            console.log(`    → Mapped: Alternate ${itemNum} (rowId: ${rowId}) → ${className}`);
           } else {
             // Also map using indices 0, 2, 4, 6... for regular classes
             const idx = (parseInt(itemNum) - 1) * 2;
             classNameMap.set(idx.toString(), className);
-            console.log(`Map: Class ${itemNum} (ctrl${idx}) → ${className}`);
+            console.log(`    → Mapped: Class ${itemNum} (ctrl${idx}) → ${className}`);
           }
+        } else {
+          console.log(`    ✗ No course number match in: "${courseText.substring(0, 40)}"`);
         }
+      } else {
+        console.log(`    ✗ No next sibling paragraph`);
       }
     }
   });
 
-  console.log(`Built class map with ${classNameMap.size} entries`);
+  console.log(`\n=== Built class map with ${classNameMap.size} entries ===\n`);
 
   // Find all table rows with 9 cells (section rows)
   const allSectionRows = Array.from(document.querySelectorAll('tr')).filter(row =>
@@ -489,69 +520,106 @@ function extractSectionFromRow(row, classNameMap) {
 
       console.log(`  Searching for Alternate label matching subject: ${classSubject}...`);
 
-      // Look for the closest "Alternate X:" label BEFORE this row that matches our subject
-      let current = row;
+      // Strategy: Find the table that contains this row, then look for the label just before that table
+      const parentTable = row.closest('table');
 
-      // Search upward from the current row
-      while (current && current !== altPanel.parentElement) {
-        // Check if this element has a crsLabel
-        const labels = current.querySelectorAll('p[id^="crsLabel"]');
+      if (parentTable) {
+        console.log(`  Found parent table, searching for preceding label...`);
 
-        for (let i = labels.length - 1; i >= 0; i--) {
-          const labelText = labels[i].textContent;
-          console.log(`    Checking label: "${labelText.substring(0, 60)}"`);
+        // Look at the element just before the table
+        let current = parentTable.previousElementSibling;
+        let searchDepth = 0;
 
-          // Match "Alternate X: Subject"
-          const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
-          if (altMatch) {
-            const altNum = parseInt(altMatch[1]);
-            const labelSubject = altMatch[2].trim();
+        while (current && searchDepth < 5) {
+          searchDepth++;
 
-            // Convert label subject to code (e.g., "Statistics" -> "STATS")
-            const labelSubjectCode = getSubjectCode(labelSubject);
+          // Check if this element or its children have crsLabel
+          const labels = current.querySelectorAll ? current.querySelectorAll('p[id^="crsLabel"]') : [];
 
-            console.log(`      Alt ${altNum}: "${labelSubject}" -> code "${labelSubjectCode}"`);
+          // Also check if the current element itself is a label
+          if (current.id && current.id.startsWith('crsLabel')) {
+            labels.push(current);
+          }
 
-            // Check if this label's subject matches our class's subject
-            if (labelSubjectCode === classSubject) {
-              alternateNumber = altNum;
-              console.log(`    ✓ MATCH: Alternate ${alternateNumber} for ${classSubject}`);
-              break;
-            } else {
-              console.log(`      ✗ Skip: "${labelSubjectCode}" ≠ "${classSubject}"`);
+          console.log(`    Depth ${searchDepth}: ${current.tagName || 'unknown'}, ${labels.length} labels`);
+
+          for (let i = labels.length - 1; i >= 0; i--) {
+            const labelText = labels[i].textContent;
+            console.log(`      Label: "${labelText.substring(0, 70)}"`);
+
+            // Match "Alternate X: Subject"
+            const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
+            if (altMatch) {
+              const altNum = parseInt(altMatch[1]);
+              const labelSubject = altMatch[2].trim();
+
+              // Convert label subject to code (e.g., "Statistics" -> "STATS")
+              const labelSubjectCode = getSubjectCode(labelSubject);
+
+              console.log(`        Alt ${altNum}: "${labelSubject}" -> code "${labelSubjectCode}"`);
+              console.log(`        Compare: "${labelSubjectCode}" vs "${classSubject}"`);
+
+              // Check if this label's subject matches our class's subject
+              if (labelSubjectCode === classSubject) {
+                alternateNumber = altNum;
+                console.log(`      ✓✓✓ MATCH: Alternate ${alternateNumber} for ${classSubject}`);
+                break;
+              } else {
+                console.log(`        ✗ No match`);
+              }
             }
           }
-        }
 
-        if (alternateNumber > 0) break;
-        current = current.previousElementSibling;
-      }
-
-      // Fallback: try searching the entire altPanel
-      if (alternateNumber === 0) {
-        console.log(`  ⚠️ No matching label found nearby, searching entire panel...`);
-        const allLabels = altPanel.querySelectorAll('p[id^="crsLabel"]');
-
-        for (let i = allLabels.length - 1; i >= 0; i--) {
-          const labelText = allLabels[i].textContent;
-          const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
-
-          if (altMatch) {
-            const altNum = parseInt(altMatch[1]);
-            const labelSubject = altMatch[2].trim();
-            const labelSubjectCode = getSubjectCode(labelSubject);
-
-            if (labelSubjectCode === classSubject) {
-              alternateNumber = altNum;
-              console.log(`    ✓ Found in panel: Alternate ${alternateNumber} for ${classSubject}`);
-              break;
-            }
-          }
+          if (alternateNumber > 0) break;
+          current = current.previousElementSibling;
         }
       }
 
+      // Fallback: search all labels in the altPanel and find the closest one BEFORE this row
       if (alternateNumber === 0) {
-        console.log(`  ⚠️ Still no match - defaulting to Alternate 1`);
+        console.log(`  ⚠️ Table search failed, trying to find closest label in panel...`);
+        const allLabels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
+
+        // Filter to only "Alternate X:" labels
+        const alternateLabels = allLabels.filter(label => {
+          return label.textContent.match(/Alternate\s+\d+:/);
+        });
+
+        console.log(`    Found ${alternateLabels.length} alternate labels in panel`);
+
+        // Find labels that come before this row in the DOM
+        for (let i = alternateLabels.length - 1; i >= 0; i--) {
+          const label = alternateLabels[i];
+          const labelText = label.textContent;
+
+          // Check if this label comes before our row in the DOM
+          const labelPosition = label.compareDocumentPosition(row);
+          const labelIsBeforeRow = (labelPosition & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+          console.log(`    Label ${i}: "${labelText.substring(0, 50)}", before row: ${labelIsBeforeRow}`);
+
+          if (labelIsBeforeRow) {
+            const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
+            if (altMatch) {
+              const altNum = parseInt(altMatch[1]);
+              const labelSubject = altMatch[2].trim();
+              const labelSubjectCode = getSubjectCode(labelSubject);
+
+              console.log(`      Subject: "${labelSubject}" -> "${labelSubjectCode}", need: "${classSubject}"`);
+
+              if (labelSubjectCode === classSubject) {
+                alternateNumber = altNum;
+                console.log(`    ✓✓✓ FOUND: Alternate ${alternateNumber} for ${classSubject}`);
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (alternateNumber === 0) {
+        console.log(`  ⚠️⚠️⚠️ Still no match - this alternate will be SKIPPED or defaulted`);
+        console.log(`  This might mean the class has no alternates, or the label format is unexpected`);
         alternateNumber = 1; // Default to 1 instead of using problematic estimation
       }
     } else {
