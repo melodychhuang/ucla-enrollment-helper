@@ -554,130 +554,57 @@ function extractSectionFromRow(row, classNameMap) {
 
       console.log(`  Searching for Alternate label matching subject: ${classSubject}...`);
 
-      // NEW STRATEGY: Match by position since labels may all come before tables
-      // 1. Find all labels for this subject
-      // 2. Find all tables in the panel
-      // 3. Match table index to label index
+      // NEW STRATEGY: Find the closest "Alternate X: Subject" label that comes BEFORE this row
+      // All alternates are in one big table, so we can't use table matching
+      // Instead, we look for the label that precedes this row in DOM order
 
-      const parentTable = row.closest('table');
+      const allLabels = Array.from(altContainer.querySelectorAll('p[id^="crsLabel"]'));
+      let closestLabel = null;
+      let closestDistance = Infinity;
 
-      if (parentTable) {
-        console.log(`  Found parent table`);
+      for (const label of allLabels) {
+        const labelText = label.textContent;
+        const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
 
-        // Get ALL labels in the altContainer matching our subject
-        const allLabels = Array.from(altContainer.querySelectorAll('p[id^="crsLabel"]'));
-        const matchingLabels = [];
+        if (altMatch) {
+          const altNum = parseInt(altMatch[1]);
+          const labelSubject = altMatch[2].trim();
+          const labelSubjectCode = getSubjectCode(labelSubject);
 
-        for (const label of allLabels) {
-          const labelText = label.textContent;
-          const altMatch = labelText.match(/Alternate\s+(\d+):\s*(.+)/);
+          // Only consider labels for this class
+          if (labelSubjectCode === classSubject) {
+            // Check if label comes before row in DOM
+            const position = label.compareDocumentPosition(row);
+            const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-          if (altMatch) {
-            const altNum = parseInt(altMatch[1]);
-            const labelSubject = altMatch[2].trim();
-            const labelSubjectCode = getSubjectCode(labelSubject);
+            if (labelBeforeRow) {
+              // Calculate "distance" by counting elements between label and row
+              // Use a simple heuristic: smaller index difference = closer
+              const allElements = Array.from(altContainer.querySelectorAll('*'));
+              const labelIdx = allElements.indexOf(label);
+              const rowIdx = allElements.indexOf(row);
+              const distance = rowIdx - labelIdx;
 
-            if (labelSubjectCode === classSubject) {
-              matchingLabels.push({ element: label, number: altNum, text: labelText });
-              console.log(`    Found matching label: Alt ${altNum} "${labelText.substring(0, 50)}"`);
-            }
-          }
-        }
-
-        console.log(`  Total matching labels for ${classSubject}: ${matchingLabels.length}`);
-
-        if (matchingLabels.length > 0) {
-          // NEW STRATEGY: Get all tables for THIS SUBJECT ONLY
-          // We need to check which tables contain sections for this class
-          const allTables = Array.from(altContainer.querySelectorAll('table'));
-          console.log(`  Total tables in container: ${allTables.length}`);
-
-          // Filter to tables that contain rows for THIS EXACT CLASS (not just subject)
-          const subjectTables = allTables.filter((table, tableIdx) => {
-            console.log(`\n    [TABLE ${tableIdx}] Checking if table contains ${className}...`);
-            // Check if any row in this table belongs to our exact class
-            const rows = table.querySelectorAll('tr');
-            let rowCount = 0;
-
-            for (const r of rows) {
-              const cells = r.querySelectorAll('td');
-              if (cells.length === 9) { // section row
-                rowCount++;
-                const rowId = r.id || 'NO-ID';
-                console.log(`      Row ${rowCount}: Full ID="${rowId}"`); // Show FULL ID
-
-                // The row ID structure is:
-                // ctl00_MainContent_planClassListView_courseListView_ctrl6_ctl00_courseListView_ctrl4_sectionListView_ctrl0_thisRow
-                //                                                     ^^^^^ class index           ^^^^^ alternate index
-
-                // Extract the alternate-specific ctrl number (the SECOND one)
-                const altPanelMatch = rowId.match(/courseListView_ctrl\d+_(?:ctl00_)?courseListView_ctrl(\d+)_sectionListView/);
-
-                if (altPanelMatch) {
-                  const altCtrlNum = altPanelMatch[1];
-                  const rowClassName = classNameMap.get(altCtrlNum);
-                  console.log(`        → Alternate ctrl${altCtrlNum} → ${rowClassName || 'NOT IN MAP'}`);
-
-                  // EXACT match - not just prefix! "MATH 32B" should not match "MATH 31B"
-                  if (rowClassName && rowClassName === className) {
-                    console.log(`        ✓✓✓ MATCH! Table contains ${rowClassName}`);
-                    return true; // This table has our class
-                  } else if (rowClassName) {
-                    console.log(`        ✗ Different class: ${rowClassName}`);
-                  }
-                } else {
-                  // Fallback to old pattern for non-alternate rows
-                  const match1 = rowId.match(/ctrl(\d+)_(?:ctl00_)?courseListView/);
-                  const match2 = rowId.match(/ctrl(\d+)_sectionListView/);
-                  const match = match1 || match2;
-
-                  if (match) {
-                    const rowClassName = classNameMap.get(match[1]);
-                    console.log(`        → Fallback: ctrl${match[1]} → ${rowClassName || 'NOT IN MAP'}`);
-
-                    if (rowClassName && rowClassName === className) {
-                      console.log(`        ✓✓✓ MATCH! Table contains ${rowClassName}`);
-                      return true;
-                    } else if (rowClassName) {
-                      console.log(`        ✗ Different class: ${rowClassName}`);
-                    }
-                  } else {
-                    console.log(`        ✗ No pattern matched`);
-                  }
-                }
+              if (distance > 0 && distance < closestDistance) {
+                closestDistance = distance;
+                closestLabel = { number: altNum, text: labelText, distance };
+                console.log(`    Candidate: Alt ${altNum} (distance: ${distance})`);
               }
-            }
-            console.log(`    [TABLE ${tableIdx}] ${rowCount} section rows checked, no match found`);
-            return false;
-          });
-
-          console.log(`  Tables for ${classSubject}: ${subjectTables.length}`);
-
-          // Now find which of these subject tables is our parentTable
-          const subjectTableIndex = subjectTables.indexOf(parentTable);
-          console.log(`  Current table is #${subjectTableIndex} of ${classSubject} tables`);
-
-          if (subjectTableIndex >= 0 && subjectTableIndex < matchingLabels.length) {
-            // Sort labels by number to ensure correct order
-            matchingLabels.sort((a, b) => a.number - b.number);
-
-            // Match: first label → first table, second label → second table, etc.
-            const matchedLabel = matchingLabels[subjectTableIndex];
-            alternateNumber = matchedLabel.number;
-            console.log(`  ✓✓✓ MATCHED by index: Label ${subjectTableIndex} (Alt ${alternateNumber}) → Table ${subjectTableIndex}`);
-          } else {
-            console.log(`  ⚠️ Index out of range (table ${subjectTableIndex}, labels ${matchingLabels.length})`);
-            if (matchingLabels.length > 0) {
-              alternateNumber = matchingLabels[0].number;
             }
           }
         }
       }
 
+      if (closestLabel) {
+        alternateNumber = closestLabel.number;
+        console.log(`  ✓✓✓ MATCHED closest label: Alt ${alternateNumber} (distance: ${closestLabel.distance})`);
+      } else {
+        console.log(`  ⚠️ No matching label found before this row`);
+      }
+
       if (alternateNumber === 0) {
-        console.log(`  ⚠️⚠️⚠️ Still no match - this alternate will be SKIPPED or defaulted`);
-        console.log(`  This might mean the class has no alternates, or the label format is unexpected`);
-        alternateNumber = 1; // Default to 1
+        console.log(`  ⚠️⚠️⚠️ Still no match - defaulting to Alt 1`);
+        alternateNumber = 1;
       }
     } else {
       console.log(`  → Primary plan (not in altPanel)`);
