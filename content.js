@@ -535,13 +535,19 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Determine which alternate this section belongs to
     let alternateNumber = 0; // 0 = primary/main plan, 1+ = alternates
+
+    // Try multiple patterns to detect if this is in an alternate section
     const altPanel = row.closest('div[id^="altPanel"]');
+    const altDiv = row.closest('div[id*="alt"]'); // Any div with 'alt' in ID
+    const altContainer = altPanel || altDiv;
 
     console.log(`\n[EXTRACT DEBUG] Processing ${className} ${sectionText}`);
     console.log(`  Row ID: ${rowId}`);
     console.log(`  In altPanel: ${altPanel ? altPanel.id : 'NO'}`);
+    console.log(`  In altDiv: ${altDiv ? altDiv.id : 'NO'}`);
+    console.log(`  Parent div IDs: ${Array.from(row.parentElement?.parentElement?.parentElement?.querySelectorAll('div[id]') || []).slice(0, 3).map(d => d.id).join(', ')}`);
 
-    if (altPanel) {
+    if (altContainer) {
       // This section is within an alternate panel
       // Extract the subject code from className (e.g., "STATS" from "STATS 20")
       const classSubject = className.split(' ')[0]; // "STATS", "CLUSTER", "MATH", etc.
@@ -558,8 +564,8 @@ function extractSectionFromRow(row, classNameMap) {
       if (parentTable) {
         console.log(`  Found parent table`);
 
-        // Get ALL labels in the altPanel matching our subject
-        const allLabels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
+        // Get ALL labels in the altContainer matching our subject
+        const allLabels = Array.from(altContainer.querySelectorAll('p[id^="crsLabel"]'));
         const matchingLabels = [];
 
         for (const label of allLabels) {
@@ -583,8 +589,8 @@ function extractSectionFromRow(row, classNameMap) {
         if (matchingLabels.length > 0) {
           // NEW STRATEGY: Get all tables for THIS SUBJECT ONLY
           // We need to check which tables contain sections for this class
-          const allTables = Array.from(altPanel.querySelectorAll('table'));
-          console.log(`  Total tables in panel: ${allTables.length}`);
+          const allTables = Array.from(altContainer.querySelectorAll('table'));
+          console.log(`  Total tables in container: ${allTables.length}`);
 
           // Filter to tables that contain rows for THIS EXACT CLASS (not just subject)
           const subjectTables = allTables.filter((table, tableIdx) => {
@@ -1246,21 +1252,34 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   });
 
   // Filter to only open alternates (or enrolled - enrolled sections count as available)
-  const openPlanClasses = planClasses.map(cls => ({
-    name: cls.name,
-    alternates: cls.alternates.filter(alt => {
+  const openPlanClasses = planClasses.map(cls => {
+    const openAlts = cls.alternates.filter(alt => {
       // Check if all sections in this alternate are open OR enrolled
-      return alt.sections.every(sec =>
+      const allOpen = alt.sections.every(sec =>
         sec.status === 'Open' ||
         sec.status.startsWith('Open') ||
         sec.isEnrolled
       );
-    })
-  })).filter(cls => cls.alternates.length > 0);
+
+      if (!allOpen) {
+        console.log(`    ${cls.name} Alt ${alt.alternateNumber} BLOCKED: ${alt.sections.map(s => `${s.type} ${s.status}`).join(', ')}`);
+      }
+
+      return allOpen;
+    });
+
+    return {
+      name: cls.name,
+      alternates: openAlts
+    };
+  }).filter(cls => cls.alternates.length > 0);
 
   console.log(`\nClasses with open alternates: ${openPlanClasses.length}`);
   openPlanClasses.forEach(cls => {
-    console.log(`  ${cls.name}: ${cls.alternates.length} open alternates`);
+    console.log(`  ${cls.name}: ${cls.alternates.length} open alternates (out of ${planClasses.find(p => p.name === cls.name)?.alternates.length || 0} total)`);
+    cls.alternates.forEach(alt => {
+      console.log(`    Alt ${alt.alternateNumber}: ${alt.sections.map(s => `${s.type} ${s.status.substring(0, 15)}`).join(', ')}`);
+    });
   });
 
   // Track statistics
