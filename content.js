@@ -442,13 +442,14 @@ function extractClasses() {
   // Convert planMap (Map<className, Map<altNum, sections[]>>) to array
   planMap.forEach((alternatesMap, className) => {
     console.log(`\n[ALTERNATE DEBUG] Processing ${className}`);
+    console.log(`  Raw alternates map has ${alternatesMap.size} entries`);
 
     // Convert the alternates map to an array of alternate objects
     const alternates = [];
     alternatesMap.forEach((sections, altNumber) => {
-      console.log(`  → Alternate ${altNumber}: ${sections.length} sections`);
+      console.log(`  → RAW Alternate ${altNumber}: ${sections.length} sections`);
       sections.forEach(sec => {
-        console.log(`      - ${sec.type} ${sec.sectionNumber}`);
+        console.log(`      - ${sec.type} ${sec.sectionNumber} (${sec.status})`);
       });
 
       alternates.push({
@@ -462,18 +463,19 @@ function extractClasses() {
 
     console.log(`  Before renumbering: ${alternates.map(a => a.alternateNumber).join(', ')}`);
 
+    // DON'T RENUMBER - keep original alternate numbers to debug matching
     // RENUMBER alternates sequentially starting from 0
     // This fixes any gaps in the numbering (e.g., 0, 2, 4 -> 0, 1, 2)
-    alternates.forEach((alt, idx) => {
-      const oldNum = alt.alternateNumber;
-      alt.alternateNumber = idx;
-      if (oldNum !== idx) {
-        console.log(`  Renumbered: ${oldNum} → ${idx}`);
-      }
-    });
+    // alternates.forEach((alt, idx) => {
+    //   const oldNum = alt.alternateNumber;
+    //   alt.alternateNumber = idx;
+    //   if (oldNum !== idx) {
+    //     console.log(`  Renumbered: ${oldNum} → ${idx}`);
+    //   }
+    // });
 
-    console.log(`  After renumbering: ${alternates.map(a => a.alternateNumber).join(', ')}`);
-    console.log(`  Final count: ${alternates.length} alternates`);
+    console.log(`  Final alternate numbers: ${alternates.map(a => a.alternateNumber).join(', ')}`);
+    console.log(`  Total count: ${alternates.length} alternates`);
 
     planClasses.push({
       name: className,
@@ -1107,11 +1109,15 @@ function displayResults(data) {
               🟢 PLAN ${planLetter}
             </div>`;
 
-          // Show dropped classes if any
+          // ALWAYS show dropped/kept status for transparency
           if (droppedClasses.length > 0) {
-            html += `<div style="background: #fef2f2; padding: 6px; border-radius: 4px; margin-bottom: 6px;">
-              <div style="font-size: 9px; font-weight: 600; color: #991b1b; margin-bottom: 2px;">⚠️ Drops ${droppedClasses.length} enrolled class${droppedClasses.length > 1 ? 'es' : ''}:</div>
-              <div style="font-size: 9px; color: #7f1d1d;">${droppedClasses.map(c => c.name).join(', ')}</div>
+            html += `<div style="background: #fef2f2; padding: 8px; border-radius: 4px; margin-bottom: 6px; border: 1px solid #fca5a5;">
+              <div style="font-size: 10px; font-weight: 700; color: #991b1b; margin-bottom: 3px;">⚠️ DROPS ${droppedClasses.length} Enrolled Class${droppedClasses.length > 1 ? 'es' : ''}:</div>
+              <div style="font-size: 10px; color: #7f1d1d; font-weight: 600;">${droppedClasses.map(c => c.name).join(', ')}</div>
+            </div>`;
+          } else if (enrolledClasses.length > 0) {
+            html += `<div style="background: #ecfdf5; padding: 6px; border-radius: 4px; margin-bottom: 6px;">
+              <div style="font-size: 9px; color: #059669;">✓ Keeps all ${enrolledClasses.length} enrolled classes</div>
             </div>`;
           }
 
