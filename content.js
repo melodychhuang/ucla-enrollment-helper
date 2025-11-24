@@ -585,14 +585,25 @@ function extractSectionFromRow(row, classNameMap) {
           const subjectTables = allTables.filter(table => {
             // Check if any row in this table belongs to our class
             const rows = table.querySelectorAll('tr');
-            for (const row of rows) {
-              const cells = row.querySelectorAll('td');
+            for (const r of rows) {
+              const cells = r.querySelectorAll('td');
               if (cells.length === 9) { // section row
-                const rowId = row.id || '';
-                const match = rowId.match(/ctrl(\d+)_sectionListView/);
+                const rowId = r.id || '';
+
+                // Try multiple patterns to extract class identifier
+                // Pattern 1: ctrl8_ctl00_courseListView_ctrl4_sectionListView
+                const match1 = rowId.match(/ctrl(\d+)_(?:ctl00_)?courseListView/);
+                // Pattern 2: ctrl8_sectionListView
+                const match2 = rowId.match(/ctrl(\d+)_sectionListView/);
+
+                const match = match1 || match2;
+
                 if (match) {
                   const rowClassName = classNameMap.get(match[1]);
+                  console.log(`      Checking row ${rowId} → ctrl${match[1]} → ${rowClassName || 'not found'}`);
+
                   if (rowClassName && rowClassName.startsWith(classSubject)) {
+                    console.log(`      ✓ Table contains ${rowClassName}`);
                     return true; // This table has our class
                   }
                 }
@@ -1040,7 +1051,7 @@ function displayResults(data) {
         html += `<div class="eh-section" style="border-left-color: #8b5cf6; margin-top: 16px;">
           <div class="eh-section-title">⭐ Top ${Math.min(validCombos.length, 10)} Enrollment Plans</div>
           <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-            These combinations work with your current schedule and don't conflict:
+            These combinations work without time conflicts:
           </div>`;
 
         const displayLimit = Math.min(validCombos.length, 10);
@@ -1050,15 +1061,57 @@ function displayResults(data) {
 
           // Build plan label
           const planLetter = String.fromCharCode(65 + i); // A, B, C...
-          const planTitle = alternateLabels.map(alt => {
-            const altLabel = alt.altNumber === 0 ? 'Primary' : `Alt ${alt.altNumber}`;
-            return `${alt.className} ${altLabel}`;
-          }).join(' + ');
+
+          // Determine which enrolled classes are being dropped/replaced
+          const planClassNames = alternateLabels.map(alt => alt.className);
+          const droppedClasses = enrolledClasses.filter(enrolled =>
+            !planClassNames.includes(enrolled.name)
+          );
+
+          // Determine which enrolled classes are being kept vs switched
+          const switchedClasses = [];
+          const keptClasses = [];
+
+          enrolledClasses.forEach(enrolled => {
+            const planAlt = alternateLabels.find(alt => alt.className === enrolled.name);
+            if (planAlt) {
+              // Check if the plan uses the same sections as enrolled
+              const planClassSections = sections.filter(sec => {
+                // Check if this section belongs to this class
+                return sec.type && enrolled.sections.some(enrolledSec =>
+                  enrolledSec.type === sec.type && enrolledSec.sectionNumber === sec.sectionNumber
+                );
+              });
+
+              if (planClassSections.length === 0) {
+                // Different alternate
+                switchedClasses.push({ name: enrolled.name, toAlt: planAlt.altNumber });
+              } else {
+                keptClasses.push(enrolled.name);
+              }
+            }
+          });
 
           html += `<div style="margin-bottom: 10px; padding: 10px; background: white; border-radius: 6px; border-left: 4px solid #8b5cf6;">
             <div style="font-weight: 700; font-size: 11px; color: #7c3aed; margin-bottom: 6px;">
               🟢 PLAN ${planLetter}
             </div>`;
+
+          // Show dropped classes if any
+          if (droppedClasses.length > 0) {
+            html += `<div style="background: #fef2f2; padding: 6px; border-radius: 4px; margin-bottom: 6px;">
+              <div style="font-size: 9px; font-weight: 600; color: #991b1b; margin-bottom: 2px;">⚠️ Drops ${droppedClasses.length} enrolled class${droppedClasses.length > 1 ? 'es' : ''}:</div>
+              <div style="font-size: 9px; color: #7f1d1d;">${droppedClasses.map(c => c.name).join(', ')}</div>
+            </div>`;
+          }
+
+          // Show switched classes if any
+          if (switchedClasses.length > 0) {
+            html += `<div style="background: #fef9c3; padding: 6px; border-radius: 4px; margin-bottom: 6px;">
+              <div style="font-size: 9px; font-weight: 600; color: #854d0e; margin-bottom: 2px;">🔄 Switches to different alternates:</div>
+              <div style="font-size: 9px; color: #713f12;">${switchedClasses.map(s => `${s.name} → Alt ${s.toAlt}`).join(', ')}</div>
+            </div>`;
+          }
 
           // Group by class and show
           alternateLabels.forEach((altInfo, idx) => {
