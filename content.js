@@ -584,13 +584,18 @@ function extractSectionFromRow(row, classNameMap) {
           console.log(`  Total tables in panel: ${allTables.length}`);
 
           // Filter to tables that contain rows for THIS EXACT CLASS (not just subject)
-          const subjectTables = allTables.filter(table => {
+          const subjectTables = allTables.filter((table, tableIdx) => {
+            console.log(`\n    [TABLE ${tableIdx}] Checking if table contains ${className}...`);
             // Check if any row in this table belongs to our exact class
             const rows = table.querySelectorAll('tr');
+            let rowCount = 0;
+
             for (const r of rows) {
               const cells = r.querySelectorAll('td');
               if (cells.length === 9) { // section row
-                const rowId = r.id || '';
+                rowCount++;
+                const rowId = r.id || 'NO-ID';
+                console.log(`      Row ${rowCount}: ID="${rowId.substring(0, 80)}"`);
 
                 // Try multiple patterns to extract class identifier
                 // Pattern 1: ctrl8_ctl00_courseListView_ctrl4_sectionListView
@@ -602,18 +607,21 @@ function extractSectionFromRow(row, classNameMap) {
 
                 if (match) {
                   const rowClassName = classNameMap.get(match[1]);
-                  console.log(`      Checking row ${rowId} → ctrl${match[1]} → ${rowClassName || 'not found'}`);
+                  console.log(`        → Extracted ctrl${match[1]} → ${rowClassName || 'NOT IN MAP'}`);
 
                   // EXACT match - not just prefix! "MATH 32B" should not match "MATH 31B"
                   if (rowClassName && rowClassName === className) {
-                    console.log(`      ✓ Table contains ${rowClassName}`);
+                    console.log(`        ✓✓✓ MATCH! Table contains ${rowClassName}`);
                     return true; // This table has our class
                   } else if (rowClassName) {
-                    console.log(`      ✗ Different class: ${rowClassName}`);
+                    console.log(`        ✗ Different class: ${rowClassName}`);
                   }
+                } else {
+                  console.log(`        ✗ No ctrl pattern found in row ID`);
                 }
               }
             }
+            console.log(`    [TABLE ${tableIdx}] ${rowCount} section rows checked, no match found`);
             return false;
           });
 
@@ -1057,12 +1065,12 @@ function displayResults(data) {
 
       if (validCombos.length > 0) {
         html += `<div class="eh-section" style="border-left-color: #8b5cf6; margin-top: 16px;">
-          <div class="eh-section-title">⭐ Top ${Math.min(validCombos.length, 10)} Enrollment Plans</div>
+          <div class="eh-section-title">⭐ ${validCombos.length} Enrollment Plan${validCombos.length > 1 ? 's' : ''} Found</div>
           <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-            These combinations work without time conflicts:
+            Showing all ${validCombos.length} combinations without time conflicts:
           </div>`;
 
-        const displayLimit = Math.min(validCombos.length, 10);
+        const displayLimit = validCombos.length; // Show ALL plans
 
         for (let i = 0; i < displayLimit; i++) {
           const { sections, alternateLabels } = validCombos[i];
@@ -1070,15 +1078,25 @@ function displayResults(data) {
           // Build plan label
           const planLetter = String.fromCharCode(65 + i); // A, B, C...
 
-          // Determine which enrolled classes are being dropped/replaced
-          const planClassNames = alternateLabels.map(alt => alt.className);
-          const droppedClasses = enrolledClasses.filter(enrolled =>
-            !planClassNames.includes(enrolled.name)
+          // Determine which classes are being dropped/replaced
+          const planClassNamesInCombo = alternateLabels.map(alt => alt.className);
+
+          // Find dropped ENROLLED classes
+          const droppedEnrolledClasses = enrolledClasses.filter(enrolled =>
+            !planClassNamesInCombo.includes(enrolled.name)
           );
 
-          console.log(`\n[PLAN ${planLetter}] Enrolled classes: ${enrolledClasses.map(e => e.name).join(', ')}`);
-          console.log(`[PLAN ${planLetter}] Plan classes: ${planClassNames.join(', ')}`);
-          console.log(`[PLAN ${planLetter}] Dropped classes: ${droppedClasses.map(d => d.name).join(', ') || 'none'}`);
+          // Find dropped PLANNED classes (from all 6 classes in planner)
+          const allPlannedClassNames = planClasses.map(pc => pc.name);
+          const droppedPlannedClasses = allPlannedClassNames.filter(plannedName =>
+            !planClassNamesInCombo.includes(plannedName)
+          );
+
+          console.log(`\n[PLAN ${planLetter}] All planned classes: ${allPlannedClassNames.join(', ')}`);
+          console.log(`[PLAN ${planLetter}] Enrolled classes: ${enrolledClasses.map(e => e.name).join(', ')}`);
+          console.log(`[PLAN ${planLetter}] Classes in this plan: ${planClassNamesInCombo.join(', ')}`);
+          console.log(`[PLAN ${planLetter}] Dropped enrolled: ${droppedEnrolledClasses.map(d => d.name).join(', ') || 'none'}`);
+          console.log(`[PLAN ${planLetter}] Dropped planned: ${droppedPlannedClasses.join(', ') || 'none'}`);
 
           // Determine which enrolled classes are being kept vs switched
           const switchedClasses = [];
@@ -1110,15 +1128,24 @@ function displayResults(data) {
             </div>`;
 
           // ALWAYS show dropped/kept status for transparency
-          if (droppedClasses.length > 0) {
+          if (droppedPlannedClasses.length > 0) {
             html += `<div style="background: #fef2f2; padding: 8px; border-radius: 4px; margin-bottom: 6px; border: 1px solid #fca5a5;">
-              <div style="font-size: 10px; font-weight: 700; color: #991b1b; margin-bottom: 3px;">⚠️ DROPS ${droppedClasses.length} Enrolled Class${droppedClasses.length > 1 ? 'es' : ''}:</div>
-              <div style="font-size: 10px; color: #7f1d1d; font-weight: 600;">${droppedClasses.map(c => c.name).join(', ')}</div>
+              <div style="font-size: 10px; font-weight: 700; color: #991b1b; margin-bottom: 3px;">⚠️ DROPS ${droppedPlannedClasses.length} Planned Class${droppedPlannedClasses.length > 1 ? 'es' : ''}:</div>
+              <div style="font-size: 10px; color: #7f1d1d; font-weight: 600;">${droppedPlannedClasses.join(', ')}</div>
             </div>`;
-          } else if (enrolledClasses.length > 0) {
-            html += `<div style="background: #ecfdf5; padding: 6px; border-radius: 4px; margin-bottom: 6px;">
-              <div style="font-size: 9px; color: #059669;">✓ Keeps all ${enrolledClasses.length} enrolled classes</div>
-            </div>`;
+          }
+
+          // Show enrollment status separately
+          if (enrolledClasses.length > 0) {
+            if (droppedEnrolledClasses.length > 0) {
+              html += `<div style="background: #fff7ed; padding: 6px; border-radius: 4px; margin-bottom: 6px;">
+                <div style="font-size: 9px; color: #ea580c;">Unenrolls from: ${droppedEnrolledClasses.map(c => c.name).join(', ')}</div>
+              </div>`;
+            } else {
+              html += `<div style="background: #ecfdf5; padding: 6px; border-radius: 4px; margin-bottom: 6px;">
+                <div style="font-size: 9px; color: #059669;">✓ Keeps all ${enrolledClasses.length} enrolled classes</div>
+              </div>`;
+            }
           }
 
           // Show switched classes if any
@@ -1153,11 +1180,7 @@ function displayResults(data) {
           html += '</div>';
         }
 
-        if (validCombos.length > displayLimit) {
-          html += `<div style="font-size: 10px; color: #6b7280; text-align: center; margin-top: 8px;">
-            + ${validCombos.length - displayLimit} more compatible plans
-          </div>`;
-        }
+        // Removed displayLimit message since we show all plans now
 
         html += '</div>';
       } else {
@@ -1184,7 +1207,7 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
   // Find combinations by picking one alternate from each plan class
   // Alternates are now properly extracted from the UCLA page
 
-  const MAX_COMBINATIONS = 200; // Limit to prevent infinite loops
+  const MAX_COMBINATIONS = 1000; // Increased limit to find more plans
   const validCombinations = [];
 
   console.log(`\n=== GENERATING ENROLLMENT PLANS ===`);
