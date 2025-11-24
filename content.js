@@ -235,8 +235,8 @@ async function expandAllAlternates() {
       try {
         btn.click();
         expandedCount++;
-        // Wait for the alternates to expand
-        await new Promise(resolve => setTimeout(resolve, 200));
+        // Wait longer for the alternates to expand (UCLA page is slow and has JS errors)
+        await new Promise(resolve => setTimeout(resolve, 500));
         console.log(`  ✓ Clicked successfully for ${classContext}`);
       } catch (e) {
         console.log(`  ✗ Click failed:`, e.message);
@@ -246,7 +246,12 @@ async function expandAllAlternates() {
     }
   }
 
-  console.log(`\n=== Expanded ${expandedCount} alternate sections ===\n`);
+  console.log(`\n=== Expanded ${expandedCount} alternate sections ===`);
+
+  // Add extra wait for UCLA's slow page and JS errors to settle
+  console.log('Waiting 1 second for DOM to fully update...');
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  console.log('✓ DOM update complete\n');
 
   // Verify all are now expanded and set flag
   setTimeout(() => {
@@ -386,7 +391,15 @@ function extractClasses() {
     row.querySelectorAll('td').length === 9
   );
 
-  console.log(`Found ${allSectionRows.length} total section rows`);
+  console.log(`\n=== SCANNING FOR SECTION ROWS ===`);
+  console.log(`Found ${allSectionRows.length} total section rows (9-cell tables)`);
+
+  // Count rows in altPanel vs regular
+  const rowsInAltPanel = allSectionRows.filter(row => row.closest('div[id^="altPanel"]')).length;
+  const rowsInRegular = allSectionRows.length - rowsInAltPanel;
+  console.log(`  - In altPanel: ${rowsInAltPanel} rows`);
+  console.log(`  - Regular (not in altPanel): ${rowsInRegular} rows`);
+  console.log(`===================================\n`);
 
   // Group sections by class and type (enrolled vs plan)
   const enrolledMap = new Map();
