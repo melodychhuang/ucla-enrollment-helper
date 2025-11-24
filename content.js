@@ -190,8 +190,20 @@ async function expandAllAlternates() {
 
   const altButtons = Array.from(allButtons);
   console.log(`\n=== Found ${altButtons.length} potential alternate toggle buttons ===`);
-  altButtons.forEach(btn => {
-    console.log(`  - ID: ${btn.id || 'none'}, Tag: ${btn.tagName}, Text: "${btn.textContent.trim().substring(0, 50)}"`);
+  altButtons.forEach((btn, idx) => {
+    // Try to find which class this button belongs to by looking at nearby text
+    let nearbyClass = 'unknown';
+    let current = btn.parentElement;
+    for (let i = 0; i < 5 && current; i++) {
+      const text = current.textContent;
+      const classMatch = text.match(/Class\s+\d+:\s+(\w+)/);
+      if (classMatch) {
+        nearbyClass = classMatch[1];
+        break;
+      }
+      current = current.parentElement;
+    }
+    console.log(`  [${idx}] ${nearbyClass} - ID: ${btn.id || 'none'}, Tag: ${btn.tagName}, Text: "${btn.textContent.trim().substring(0, 50)}"`);
   });
 
   let expandedCount = 0;
@@ -207,13 +219,25 @@ async function expandAllAlternates() {
                      (btn.innerHTML && btn.innerHTML.includes('icon-plus'));
 
     if (hasShowText || plusIcon) {
-      console.log(`\n➤ CLICKING: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
+      // Try to identify which class this is for
+      let classContext = 'unknown';
+      let temp = btn.parentElement;
+      for (let i = 0; i < 5 && temp; i++) {
+        const classMatch = temp.textContent.match(/Class\s+\d+:\s+(\w+)/);
+        if (classMatch) {
+          classContext = classMatch[1];
+          break;
+        }
+        temp = temp.parentElement;
+      }
+
+      console.log(`\n➤ CLICKING [${classContext}]: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
       try {
         btn.click();
         expandedCount++;
         // Wait for the alternates to expand
         await new Promise(resolve => setTimeout(resolve, 200));
-        console.log(`  ✓ Clicked successfully`);
+        console.log(`  ✓ Clicked successfully for ${classContext}`);
       } catch (e) {
         console.log(`  ✗ Click failed:`, e.message);
       }
@@ -552,60 +576,50 @@ function extractSectionFromRow(row, classNameMap) {
         console.log(`  Total matching labels for ${classSubject}: ${matchingLabels.length}`);
 
         if (matchingLabels.length > 0) {
-          // Get all tables in the altPanel
+          // NEW STRATEGY: Get all tables for THIS SUBJECT ONLY
+          // We need to check which tables contain sections for this class
           const allTables = Array.from(altPanel.querySelectorAll('table'));
-          const tableIndex = allTables.indexOf(parentTable);
+          console.log(`  Total tables in panel: ${allTables.length}`);
 
-          console.log(`  Table ${tableIndex + 1} of ${allTables.length} in panel`);
-
-          // Strategy: Match tables to labels by finding which label is "closest" to this table
-          // Find the label that comes right before this table in DOM order
-          let bestMatch = null;
-          let bestMatchDistance = Infinity;
-
-          for (const labelInfo of matchingLabels) {
-            const label = labelInfo.element;
-
-            // Check if label comes before table
-            const position = label.compareDocumentPosition(parentTable);
-            const labelBeforeTable = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-
-            if (labelBeforeTable) {
-              // Calculate rough "distance" by counting elements between label and table
-              // For simplicity, we'll use a heuristic: find the label with highest alternate number
-              // that still comes before this table, assuming labels are in order 1,2,3,4,5
-
-              // Better heuristic: Check if there's a table between this label and our table
-              const tablesAfterLabel = allTables.filter(t => {
-                const pos = label.compareDocumentPosition(t);
-                return (pos & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-              });
-
-              const indexOfOurTable = tablesAfterLabel.indexOf(parentTable);
-
-              console.log(`    Alt ${labelInfo.number}: ${tablesAfterLabel.length} tables after it, our table is #${indexOfOurTable}`);
-
-              // If our table is the Nth table after this label (0-indexed),
-              // and this is the Mth label, we want to match them
-              if (indexOfOurTable >= 0) {
-                // This label comes before our table
-                // The "closest" label is the one where the fewest tables come between
-                const distance = indexOfOurTable;
-
-                if (distance < bestMatchDistance) {
-                  bestMatchDistance = distance;
-                  bestMatch = labelInfo;
+          // Filter to tables that contain rows for this class
+          const subjectTables = allTables.filter(table => {
+            // Check if any row in this table belongs to our class
+            const rows = table.querySelectorAll('tr');
+            for (const row of rows) {
+              const cells = row.querySelectorAll('td');
+              if (cells.length === 9) { // section row
+                const rowId = row.id || '';
+                const match = rowId.match(/ctrl(\d+)_sectionListView/);
+                if (match) {
+                  const rowClassName = classNameMap.get(match[1]);
+                  if (rowClassName && rowClassName.startsWith(classSubject)) {
+                    return true; // This table has our class
+                  }
                 }
               }
             }
-          }
+            return false;
+          });
 
-          if (bestMatch) {
-            alternateNumber = bestMatch.number;
-            console.log(`  ✓✓✓ MATCHED by position: Alternate ${alternateNumber} (distance: ${bestMatchDistance} tables)`);
+          console.log(`  Tables for ${classSubject}: ${subjectTables.length}`);
+
+          // Now find which of these subject tables is our parentTable
+          const subjectTableIndex = subjectTables.indexOf(parentTable);
+          console.log(`  Current table is #${subjectTableIndex} of ${classSubject} tables`);
+
+          if (subjectTableIndex >= 0 && subjectTableIndex < matchingLabels.length) {
+            // Sort labels by number to ensure correct order
+            matchingLabels.sort((a, b) => a.number - b.number);
+
+            // Match: first label → first table, second label → second table, etc.
+            const matchedLabel = matchingLabels[subjectTableIndex];
+            alternateNumber = matchedLabel.number;
+            console.log(`  ✓✓✓ MATCHED by index: Label ${subjectTableIndex} (Alt ${alternateNumber}) → Table ${subjectTableIndex}`);
           } else {
-            console.log(`  ⚠️ No position match found, using first matching label`);
-            alternateNumber = matchingLabels[0].number;
+            console.log(`  ⚠️ Index out of range (table ${subjectTableIndex}, labels ${matchingLabels.length})`);
+            if (matchingLabels.length > 0) {
+              alternateNumber = matchingLabels[0].number;
+            }
           }
         }
       }
