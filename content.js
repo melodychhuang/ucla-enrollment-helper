@@ -394,7 +394,16 @@ function extractClasses() {
 
   allSectionRows.forEach((row, rowIdx) => {
     const sectionData = extractSectionFromRow(row, classNameMap);
-    if (!sectionData || !sectionData.className) return;
+
+    if (!sectionData) {
+      console.log(`[ROW ${rowIdx}] SKIPPED - extractSectionFromRow returned null`);
+      return;
+    }
+
+    if (!sectionData.className) {
+      console.log(`[ROW ${rowIdx}] SKIPPED - no className found`);
+      return;
+    }
 
     const { className, section, alternateNumber } = sectionData;
 
@@ -512,6 +521,7 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Section rows have 9 cells - skip other rows
     if (cells.length !== 9) {
+      // Don't log this - too noisy
       return null;
     }
 
@@ -529,7 +539,8 @@ function extractSectionFromRow(row, classNameMap) {
     let className = match ? classNameMap.get(match[1]) : null;
 
     if (!className) {
-      console.log(`No class found for row: ${rowId}`);
+      const rowIdShort = rowId.substring(0, 70);
+      console.log(`    REJECT (no className): Row ${rowIdShort}, ctrl${match ? match[1] : '?'} not in classNameMap`);
       return null;
     }
 
@@ -626,14 +637,16 @@ function extractSectionFromRow(row, classNameMap) {
     // Parse days
     const days = parseDays(daysText);
     if (!days || days.length === 0) {
-      console.log('No valid days found');
+      const rowIdShort = (row.id || '').substring(0, 60);
+      console.log(`    REJECT (no days): Row ${rowIdShort}, days="${daysText}", section="${sectionText}"`);
       return null;
     }
 
     // Parse time with new format
     const timeMatch = timeText.match(/(\d{1,2}(?::\d{2})?[ap]m)\s*-\s*(\d{1,2}(?::\d{2})?[ap]m)/i);
     if (!timeMatch) {
-      console.log('No valid time found:', timeText);
+      const rowIdShort = (row.id || '').substring(0, 60);
+      console.log(`    REJECT (no time): Row ${rowIdShort}, time="${timeText}", section="${sectionText}"`);
       return null;
     }
 
