@@ -595,19 +595,19 @@ function extractSectionFromRow(row, classNameMap) {
               if (cells.length === 9) { // section row
                 rowCount++;
                 const rowId = r.id || 'NO-ID';
-                console.log(`      Row ${rowCount}: ID="${rowId.substring(0, 80)}"`);
+                console.log(`      Row ${rowCount}: Full ID="${rowId}"`); // Show FULL ID
 
-                // Try multiple patterns to extract class identifier
-                // Pattern 1: ctrl8_ctl00_courseListView_ctrl4_sectionListView
-                const match1 = rowId.match(/ctrl(\d+)_(?:ctl00_)?courseListView/);
-                // Pattern 2: ctrl8_sectionListView
-                const match2 = rowId.match(/ctrl(\d+)_sectionListView/);
+                // The row ID structure is:
+                // ctl00_MainContent_planClassListView_courseListView_ctrl6_ctl00_courseListView_ctrl4_sectionListView_ctrl0_thisRow
+                //                                                     ^^^^^ class index           ^^^^^ alternate index
 
-                const match = match1 || match2;
+                // Extract the alternate-specific ctrl number (the SECOND one)
+                const altPanelMatch = rowId.match(/courseListView_ctrl\d+_(?:ctl00_)?courseListView_ctrl(\d+)_sectionListView/);
 
-                if (match) {
-                  const rowClassName = classNameMap.get(match[1]);
-                  console.log(`        → Extracted ctrl${match[1]} → ${rowClassName || 'NOT IN MAP'}`);
+                if (altPanelMatch) {
+                  const altCtrlNum = altPanelMatch[1];
+                  const rowClassName = classNameMap.get(altCtrlNum);
+                  console.log(`        → Alternate ctrl${altCtrlNum} → ${rowClassName || 'NOT IN MAP'}`);
 
                   // EXACT match - not just prefix! "MATH 32B" should not match "MATH 31B"
                   if (rowClassName && rowClassName === className) {
@@ -617,7 +617,24 @@ function extractSectionFromRow(row, classNameMap) {
                     console.log(`        ✗ Different class: ${rowClassName}`);
                   }
                 } else {
-                  console.log(`        ✗ No ctrl pattern found in row ID`);
+                  // Fallback to old pattern for non-alternate rows
+                  const match1 = rowId.match(/ctrl(\d+)_(?:ctl00_)?courseListView/);
+                  const match2 = rowId.match(/ctrl(\d+)_sectionListView/);
+                  const match = match1 || match2;
+
+                  if (match) {
+                    const rowClassName = classNameMap.get(match[1]);
+                    console.log(`        → Fallback: ctrl${match[1]} → ${rowClassName || 'NOT IN MAP'}`);
+
+                    if (rowClassName && rowClassName === className) {
+                      console.log(`        ✓✓✓ MATCH! Table contains ${rowClassName}`);
+                      return true;
+                    } else if (rowClassName) {
+                      console.log(`        ✗ Different class: ${rowClassName}`);
+                    }
+                  } else {
+                    console.log(`        ✗ No pattern matched`);
+                  }
                 }
               }
             }
