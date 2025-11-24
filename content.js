@@ -392,11 +392,13 @@ function extractClasses() {
   const enrolledMap = new Map();
   const planMap = new Map();
 
-  allSectionRows.forEach(row => {
+  allSectionRows.forEach((row, rowIdx) => {
     const sectionData = extractSectionFromRow(row, classNameMap);
     if (!sectionData || !sectionData.className) return;
 
     const { className, section, alternateNumber } = sectionData;
+
+    console.log(`[ROW ${rowIdx}] ${className} ${section.type} ${section.sectionNumber} → Assigned to Alt ${alternateNumber}`);
 
     // Check if this is enrolled (has icon-ok) AND NOT in an alternate panel
     const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
@@ -412,7 +414,7 @@ function extractClasses() {
         enrolledMap.set(className, []);
       }
       enrolledMap.get(className).push(section);
-      console.log(`✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
+      console.log(`  ✓ ENROLLED: ${className} ${section.type} ${section.sectionNumber}`);
     }
 
     // Add to Plan map - ALL sections (enrolled and plan) grouped by class and alternate
@@ -422,15 +424,16 @@ function extractClasses() {
     const classAlternates = planMap.get(className);
     if (!classAlternates.has(alternateNumber)) {
       classAlternates.set(alternateNumber, []);
+      console.log(`  → Created new alternate entry: ${className} Alt ${alternateNumber}`);
     }
     classAlternates.get(alternateNumber).push(section);
 
     if (isEnrolled) {
-      console.log(`  → Also added to planMap for alternate switching`);
+      console.log(`  → Also added to planMap[${className}][Alt ${alternateNumber}]`);
     } else if (alternateNumber === 0) {
-      console.log(`○ PLAN (Primary): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+      console.log(`  ○ Added to planMap[${className}][Primary]`);
     } else {
-      console.log(`○ PLAN (Alt ${alternateNumber}): ${className} ${section.type} ${section.sectionNumber} [${section.status}]`);
+      console.log(`  ○ Added to planMap[${className}][Alt ${alternateNumber}]`);
     }
   });
 
@@ -737,24 +740,33 @@ function parseDays(daysText) {
 
   for (let i = 0; i < cleaned.length; i++) {
     const char = cleaned[i];
-    if (char === 'M') days.push('Mo');
+    if (char === 'M') {
+      days.push('M');
+    }
     else if (char === 'T') {
       // Check if next char is 'R' for Thursday
       if (i + 1 < cleaned.length && cleaned[i + 1] === 'R') {
-        days.push('Th');
-        i++; // Skip the 'R'
+        // TR means Tuesday AND Thursday
+        days.push('T'); // Tuesday
+        days.push('R'); // Thursday
+        i++; // Skip the 'R' since we already processed it
       } else {
-        days.push('Tu');
+        // Just T means Tuesday
+        days.push('T');
       }
     }
-    else if (char === 'W') days.push('We');
+    else if (char === 'W') {
+      days.push('W');
+    }
     else if (char === 'R') {
-      // Standalone R means Thursday
+      // Standalone R means Thursday (only if not already processed as part of TR)
       if (i === 0 || cleaned[i - 1] !== 'T') {
-        days.push('Th');
+        days.push('R');
       }
     }
-    else if (char === 'F') days.push('Fr');
+    else if (char === 'F') {
+      days.push('F');
+    }
   }
 
   return days;
