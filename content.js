@@ -581,9 +581,9 @@ function extractSectionFromRow(row, classNameMap) {
           const allTables = Array.from(altPanel.querySelectorAll('table'));
           console.log(`  Total tables in panel: ${allTables.length}`);
 
-          // Filter to tables that contain rows for this class
+          // Filter to tables that contain rows for THIS EXACT CLASS (not just subject)
           const subjectTables = allTables.filter(table => {
-            // Check if any row in this table belongs to our class
+            // Check if any row in this table belongs to our exact class
             const rows = table.querySelectorAll('tr');
             for (const r of rows) {
               const cells = r.querySelectorAll('td');
@@ -602,9 +602,12 @@ function extractSectionFromRow(row, classNameMap) {
                   const rowClassName = classNameMap.get(match[1]);
                   console.log(`      Checking row ${rowId} → ctrl${match[1]} → ${rowClassName || 'not found'}`);
 
-                  if (rowClassName && rowClassName.startsWith(classSubject)) {
+                  // EXACT match - not just prefix! "MATH 32B" should not match "MATH 31B"
+                  if (rowClassName && rowClassName === className) {
                     console.log(`      ✓ Table contains ${rowClassName}`);
                     return true; // This table has our class
+                  } else if (rowClassName) {
+                    console.log(`      ✗ Different class: ${rowClassName}`);
                   }
                 }
               }
@@ -946,7 +949,10 @@ function displayResults(data) {
       // Analyze each plan class
       planClasses.forEach(planClass => {
         html += `<div class="eh-section" style="border-left-color: #3b82f6; margin-top: 16px;">
-          <div class="eh-section-title">📋 ${planClass.name} Compatibility Analysis</div>`;
+          <div class="eh-section-title">📋 ${planClass.name} Compatibility Analysis</div>
+          <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
+            Total: ${planClass.alternates.length} alternate${planClass.alternates.length !== 1 ? 's' : ''} found
+          </div>`;
 
         // Check each alternate for conflicts with enrolled
         const viableAlternates = [];
@@ -1067,6 +1073,10 @@ function displayResults(data) {
           const droppedClasses = enrolledClasses.filter(enrolled =>
             !planClassNames.includes(enrolled.name)
           );
+
+          console.log(`\n[PLAN ${planLetter}] Enrolled classes: ${enrolledClasses.map(e => e.name).join(', ')}`);
+          console.log(`[PLAN ${planLetter}] Plan classes: ${planClassNames.join(', ')}`);
+          console.log(`[PLAN ${planLetter}] Dropped classes: ${droppedClasses.map(d => d.name).join(', ') || 'none'}`);
 
           // Determine which enrolled classes are being kept vs switched
           const switchedClasses = [];
