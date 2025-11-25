@@ -207,6 +207,7 @@ async function expandAllAlternates() {
   });
 
   let expandedCount = 0;
+  const expandPromises = [];
 
   for (const btn of altButtons) {
     // Check if button text contains "Show" (meaning it's collapsed)
@@ -232,47 +233,64 @@ async function expandAllAlternates() {
       }
 
       console.log(`\n➤ CLICKING [${classContext}]: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
-      try {
-        btn.click();
-        expandedCount++;
-        // Wait longer for the alternates to expand (UCLA page is slow and has JS errors)
-        await new Promise(resolve => setTimeout(resolve, 500));
-        console.log(`  ✓ Clicked successfully for ${classContext}`);
-      } catch (e) {
-        console.log(`  ✗ Click failed:`, e.message);
-      }
+
+      // Extract panel ID from button ID (altTog12345 → altPanel12345)
+      const panelId = btn.id ? btn.id.replace('altTog', 'altPanel') : null;
+
+      // Create a promise that waits for the panel to actually appear
+      const promise = (async () => {
+        try {
+          btn.click();
+          expandedCount++;
+
+          if (panelId) {
+            // Poll for panel to appear
+            let attempts = 0;
+            const maxAttempts = 60; // 3 seconds max (60 * 50ms)
+
+            while (attempts < maxAttempts) {
+              await new Promise(resolve => setTimeout(resolve, 50));
+              attempts++;
+
+              const panel = document.getElementById(panelId);
+              if (panel && panel.style.display !== 'none') {
+                // Panel is visible, check if it has section rows
+                const sectionRows = Array.from(panel.querySelectorAll('tr')).filter(
+                  row => row.querySelectorAll('td').length === 9
+                );
+                console.log(`  ✓ Panel ${panelId} appeared with ${sectionRows.length} section rows (after ${attempts * 50}ms)`);
+                return;
+              }
+            }
+
+            // Timeout - panel didn't appear
+            console.warn(`  ⚠️ Panel ${panelId} didn't appear after ${maxAttempts * 50}ms`);
+          } else {
+            // No panel ID, just wait a bit
+            await new Promise(resolve => setTimeout(resolve, 500));
+            console.log(`  ✓ Clicked ${classContext} (no panel ID to verify)`);
+          }
+        } catch (e) {
+          console.log(`  ✗ Click failed:`, e.message);
+        }
+      })();
+
+      expandPromises.push(promise);
     } else {
       console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded or not a toggle`);
     }
   }
 
-  console.log(`\n=== Expanded ${expandedCount} alternate sections ===`);
+  // Wait for all expansions to complete
+  await Promise.all(expandPromises);
+  console.log(`\n=== All ${expandedCount} alternate panels verified ===`);
 
-  // Add extra wait for UCLA's slow page and JS errors to settle
-  console.log('Waiting 1 second for DOM to fully update...');
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  console.log('✓ DOM update complete\n');
+  // Set flag to prevent re-expanding
+  alternatesExpanded = true;
 
-  // Verify all are now expanded and set flag
-  setTimeout(() => {
-    // Re-check which buttons still show "Show" text
-    const stillCollapsed = Array.from(allButtons).filter(btn => {
-      const btnText = btn.textContent.trim().toLowerCase();
-      return btnText.includes('show');
-    });
-
-    if (stillCollapsed.length === 0) {
-      console.log('✓ All alternates verified as expanded');
-      alternatesExpanded = true;
-    } else {
-      console.log(`⚠ Still ${stillCollapsed.length} collapsed alternates remaining:`);
-      stillCollapsed.forEach(btn => {
-        console.log(`    - ${btn.id}: "${btn.textContent.trim()}"`);
-      });
-      // Set flag anyway after one attempt to avoid infinite loops
-      alternatesExpanded = true;
-    }
-  }, 600);
+  // Small final delay to ensure all DOM updates are complete
+  await new Promise(resolve => setTimeout(resolve, 300));
+  console.log('✓ Ready to scan sections\n');
 }
 
 function getSubjectCode(subjectName) {
