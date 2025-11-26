@@ -306,7 +306,9 @@ function getSubjectCode(subjectName) {
     'History': 'HIST',
     'Physics': 'PHYSICS',
     'Chemistry': 'CHEM',
-    'Biology': 'LIFESCI'
+    'Biology': 'LIFESCI',
+    'Education': 'EDUC',
+    'Nursing': 'NURSING'
     // Add more as needed
   };
 
@@ -564,14 +566,56 @@ function extractSectionFromRow(row, classNameMap) {
     const locationText = cells[6]?.textContent.trim();
     const unitsText = cells[7]?.textContent.trim();
 
-    // Get class name from map using row ID
+    // Determine className - try multiple strategies
+    let className = null;
+
+    // Strategy 1: Get from row ID (works for primary classes)
     const rowId = row.id || '';
-    const match = rowId.match(/ctrl(\d+)_sectionListView/);
-    let className = match ? classNameMap.get(match[1]) : null;
+    const rowIdMatch = rowId.match(/ctrl(\d+)_sectionListView/);
+    if (rowIdMatch) {
+      className = classNameMap.get(rowIdMatch[1]);
+    }
+
+    // Strategy 2: If in alternate panel, find from closest label
+    if (!className) {
+      const altPanel = row.closest('div[id^="altPanel"]');
+      if (altPanel) {
+        // Find all "Alternate X:" labels in this panel
+        const labels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
+
+        // Find the closest label that comes BEFORE this row
+        let closestLabel = null;
+        let closestDistance = Infinity;
+
+        for (const label of labels) {
+          const position = label.compareDocumentPosition(row);
+          const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+          if (labelBeforeRow) {
+            const allElements = Array.from(altPanel.querySelectorAll('*'));
+            const labelIdx = allElements.indexOf(label);
+            const rowIdx = allElements.indexOf(row);
+            const distance = rowIdx - labelIdx;
+
+            if (distance > 0 && distance < closestDistance) {
+              closestDistance = distance;
+              closestLabel = label;
+            }
+          }
+        }
+
+        if (closestLabel) {
+          // Extract className from the label
+          const labelId = closestLabel.id.replace('crsLabel', '');
+          className = classNameMap.get(labelId);
+          console.log(`  [ALT STRATEGY] Found className from label ${closestLabel.id}: ${className}`);
+        }
+      }
+    }
 
     if (!className) {
       const rowIdShort = rowId.substring(0, 70);
-      console.log(`    REJECT (no className): Row ${rowIdShort}, ctrl${match ? match[1] : '?'} not in classNameMap`);
+      console.log(`    REJECT (no className): Row ${rowIdShort}, tried both row ID and alternate label strategies`);
       return null;
     }
 
@@ -981,11 +1025,16 @@ function displayResults(data) {
           const isEnrolled = alt.sections.every(sec => sec.isEnrolled);
 
           // Check if all sections are open (or enrolled - enrolled sections count as "available")
-          const allOpen = alt.sections.every(sec =>
-            sec.status === 'Open' ||
-            sec.status.startsWith('Open') ||
-            sec.isEnrolled
-          );
+          const allOpen = alt.sections.every(sec => {
+            // Multiple patterns for "open" status:
+            // - "Open: X of Y Left"
+            // - "Enrolled: X of Y Left" (has seats available)
+            // - Actually enrolled by user
+            return sec.status === 'Open' ||
+                   sec.status.startsWith('Open') ||
+                   sec.status.includes('Left') || // "X of Y Left" indicates availability
+                   sec.isEnrolled;
+          });
 
           // Check conflicts with OTHER enrolled classes (not this one)
           let hasConflict = false;
@@ -1229,6 +1278,7 @@ function findValidPlanCombinations(planClasses, enrolledSections) {
       const allOpen = alt.sections.every(sec =>
         sec.status === 'Open' ||
         sec.status.startsWith('Open') ||
+        sec.status.includes('Left') || // "X of Y Left" indicates availability
         sec.isEnrolled
       );
 
