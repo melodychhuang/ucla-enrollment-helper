@@ -236,9 +236,9 @@ async function expandAllAlternates() {
                      btn.querySelector('[class*="plus"]') ||
                      (btn.innerHTML && btn.innerHTML.includes('icon-plus'));
 
-    // ONLY click buttons that need to be opened (text includes "Show")
-    // NEVER click buttons that are already open (text includes "Hide")
-    const shouldClick = hasShowText && !hasHideText;
+    // Click if: has "Show" text, OR is an altTog button (but NOT if has "Hide" text)
+    // The double-check below ensures we never click already-open buttons
+    const shouldClick = hasShowText || (!hasHideText && btn.id && btn.id.startsWith('altTog')) || plusIcon;
 
     if (shouldClick) {
       // Try to identify which class this is for
