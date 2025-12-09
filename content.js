@@ -159,6 +159,9 @@ async function expandAllAlternates() {
     return;
   }
 
+  // Set flag IMMEDIATELY to prevent overlapping calls
+  alternatesExpanded = true;
+
   console.log('=== EXPANDING ALTERNATES ===');
 
   // Find ALL elements that could be alternate toggles
@@ -280,9 +283,6 @@ async function expandAllAlternates() {
   }
 
   console.log(`\n=== All ${expandedCount} alternate panels clicked ===`);
-
-  // Set flag to prevent re-expanding
-  alternatesExpanded = true;
 
   // Small final delay to ensure all DOM updates are complete
   await new Promise(resolve => setTimeout(resolve, 500));
