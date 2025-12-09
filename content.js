@@ -1292,7 +1292,7 @@ function displayResults(data) {
       }
     }
 
-    html += '<div class="eh-status" style="background: #dbeafe; color: #1e40af; margin-top: 12px;">🔄 Auto-refreshing every second...</div>';
+    html += '<div style="font-size: 9px; color: #9ca3af; text-align: center; margin-top: 8px; padding: 2px;">Auto-refreshing every second...</div>';
   }
 
   updateContent(html);
