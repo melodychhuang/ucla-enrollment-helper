@@ -236,11 +236,11 @@ async function expandAllAlternates() {
                      btn.querySelector('[class*="plus"]') ||
                      (btn.innerHTML && btn.innerHTML.includes('icon-plus'));
 
-    // Click if: has "Show" text, OR is an altTog button without "Hide" text, OR has plus icon
-    // This prevents clicking buttons that are already expanded ("Hide" text)
-    const shouldClick = hasShowText || (!hasHideText && btn.id && btn.id.startsWith('altTog')) || plusIcon;
+    // ONLY click buttons that need to be opened (text includes "Show")
+    // NEVER click buttons that are already open (text includes "Hide")
+    const shouldClick = hasShowText && !hasHideText;
 
-    if (shouldClick && !hasHideText) {
+    if (shouldClick) {
       // Try to identify which class this is for
       let classContext = 'unknown';
       let temp = btn.parentElement;
@@ -255,22 +255,27 @@ async function expandAllAlternates() {
 
       console.log(`\n➤ CLICKING [${classContext}]: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
 
-      try {
-        const originalText = btn.textContent.trim();
-        btn.click();
-        expandedCount++;
+      // DOUBLE-CHECK: Never click if button says "Hide" (already open)
+      const originalText = btn.textContent.trim();
+      if (originalText.toLowerCase().includes('hide')) {
+        console.log(`  ⊗ ABORT: Button already open (text has "Hide")`);
+      } else {
+        try {
+          btn.click();
+          expandedCount++;
 
-        // Wait for toggle to complete (balanced: reliable but not too slow)
-        await new Promise(resolve => setTimeout(resolve, 400));
+          // Wait for toggle to complete (balanced: reliable but not too slow)
+          await new Promise(resolve => setTimeout(resolve, 400));
 
-        const newText = btn.textContent.trim();
-        if (newText !== originalText) {
-          console.log(`  ✓ Toggle successful: "${originalText}" → "${newText}"`);
-        } else {
-          console.log(`  ⚠️ Toggle may have failed (text unchanged)`);
+          const newText = btn.textContent.trim();
+          if (newText !== originalText) {
+            console.log(`  ✓ Toggle successful: "${originalText}" → "${newText}"`);
+          } else {
+            console.log(`  ⚠️ Toggle may have failed (text unchanged)`);
+          }
+        } catch (e) {
+          console.log(`  ✗ Click failed:`, e.message);
         }
-      } catch (e) {
-        console.log(`  ✗ Click failed:`, e.message);
       }
     } else {
       console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded or not a toggle (text: "${btnText.substring(0, 30)}")`);
