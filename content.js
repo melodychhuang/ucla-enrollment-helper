@@ -172,7 +172,7 @@ async function expandAllAlternates() {
     } catch (e) {}
   });
 
-  // Method 2: Find all buttons with "Show" text (NOT "Hide" - we only want collapsed panels)
+  // Method 2: Find all buttons and check their text content (find both show and hide for now)
   document.querySelectorAll('button').forEach(btn => {
     const text = btn.textContent.toLowerCase();
     if (text.includes('show') && (text.includes('alternate') || text.includes('alt'))) {
@@ -180,7 +180,7 @@ async function expandAllAlternates() {
     }
   });
 
-  // Method 3: Find all links with "Show" text (NOT "Hide")
+  // Method 3: Find all links that might toggle alternates
   document.querySelectorAll('a').forEach(link => {
     const text = link.textContent.toLowerCase();
     if (text.includes('show') && (text.includes('alternate') || text.includes('alt'))) {
@@ -188,13 +188,12 @@ async function expandAllAlternates() {
     }
   });
 
-  // Method 4: Find buttons by altTog ID pattern (only if they have "Show" text)
+  // Method 4: Find buttons near "Class X:" labels
   document.querySelectorAll('[id^="classList"]').forEach(classList => {
-    const buttons = classList.querySelectorAll('button[id^="altTog"], a[id^="altTog"]');
+    const buttons = classList.querySelectorAll('button, a');
     buttons.forEach(btn => {
       const text = btn.textContent.toLowerCase();
-      // Only add if it says "Show" (not "Hide")
-      if (text.includes('show') || !text.includes('hide')) {
+      if (text.includes('show') && (text.includes('alternate') || text.includes('alt'))) {
         allButtons.add(btn);
       }
     });
@@ -222,18 +221,21 @@ async function expandAllAlternates() {
 
   // Click buttons SEQUENTIALLY to avoid race conditions
   for (const btn of altButtons) {
-    // Double-check button text to ensure it still says "Show" (not "Hide")
+    // Check if button text contains "Show" (meaning it's collapsed)
     const btnText = btn.textContent.trim().toLowerCase();
+    const hasShowText = btnText.includes('show');
     const hasHideText = btnText.includes('hide');
 
-    // Skip if button now says "Hide" (already expanded by a previous iteration)
-    if (hasHideText) {
-      console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded (text: "${btnText.substring(0, 30)}")`);
-      continue;
-    }
+    // Also check for plus icon
+    const plusIcon = btn.querySelector('.icon-plus') ||
+                     btn.querySelector('[class*="plus"]') ||
+                     (btn.innerHTML && btn.innerHTML.includes('icon-plus'));
 
-    // Proceed with clicking
-    {
+    // Click if: has "Show" text, OR is an altTog button without "Hide" text, OR has plus icon
+    // This prevents clicking buttons that are already expanded ("Hide" text)
+    const shouldClick = hasShowText || (!hasHideText && btn.id && btn.id.startsWith('altTog')) || plusIcon;
+
+    if (shouldClick && !hasHideText) {
       // Try to identify which class this is for
       let classContext = 'unknown';
       let temp = btn.parentElement;
@@ -272,6 +274,8 @@ async function expandAllAlternates() {
       } catch (e) {
         console.log(`  ✗ Click failed:`, e.message);
       }
+    } else {
+      console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded or not a toggle (text: "${btnText.substring(0, 30)}")`);
     }
   }
 
