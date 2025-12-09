@@ -175,7 +175,7 @@ async function expandAllAlternates() {
   // Method 2: Find all buttons and check their text content
   document.querySelectorAll('button').forEach(btn => {
     const text = btn.textContent.toLowerCase();
-    if (text.includes('show') && (text.includes('alternate') || text.includes('alt'))) {
+    if ((text.includes('show') || text.includes('hide')) && (text.includes('alternate') || text.includes('alt'))) {
       allButtons.add(btn);
     }
   });
@@ -183,9 +183,21 @@ async function expandAllAlternates() {
   // Method 3: Find all links that might toggle alternates
   document.querySelectorAll('a').forEach(link => {
     const text = link.textContent.toLowerCase();
-    if (text.includes('show') && (text.includes('alternate') || text.includes('alt'))) {
+    if ((text.includes('show') || text.includes('hide')) && (text.includes('alternate') || text.includes('alt'))) {
       allButtons.add(link);
     }
+  });
+
+  // Method 4: Find buttons near "Class X:" labels (alternates appear after primary classes)
+  document.querySelectorAll('[id^="classList"]').forEach(classList => {
+    // Look for any clickable elements near class labels
+    const buttons = classList.querySelectorAll('button, a');
+    buttons.forEach(btn => {
+      const text = btn.textContent.toLowerCase();
+      if (text.includes('alternate') || text.includes('alt') || btn.id.includes('altTog')) {
+        allButtons.add(btn);
+      }
+    });
   });
 
   const altButtons = Array.from(allButtons);
@@ -213,18 +225,23 @@ async function expandAllAlternates() {
     // Check if button text contains "Show" (meaning it's collapsed)
     const btnText = btn.textContent.trim().toLowerCase();
     const hasShowText = btnText.includes('show');
+    const hasHideText = btnText.includes('hide');
 
     // Also check for plus icon
     const plusIcon = btn.querySelector('.icon-plus') ||
                      btn.querySelector('[class*="plus"]') ||
                      (btn.innerHTML && btn.innerHTML.includes('icon-plus'));
 
-    if (hasShowText || plusIcon) {
+    // Click if it has "Show" text, OR if it's an altTog button (even if text doesn't say "Show")
+    // Skip if it already says "Hide" (already expanded)
+    const shouldClick = hasShowText || (!hasHideText && btn.id && btn.id.startsWith('altTog')) || plusIcon;
+
+    if (shouldClick) {
       // Try to identify which class this is for
       let classContext = 'unknown';
       let temp = btn.parentElement;
       for (let i = 0; i < 5 && temp; i++) {
-        const classMatch = temp.textContent.match(/Class\s+\d+:\s+(\w+)/);
+        const classMatch = temp.textContent.match(/Class\s+\d+:\s+([\w\s&]+)/);
         if (classMatch) {
           classContext = classMatch[1];
           break;
@@ -247,7 +264,7 @@ async function expandAllAlternates() {
 
           // Check if button text changed (from "Show" to "Hide")
           const newText = btn.textContent.trim();
-          if (newText !== originalText && !newText.toLowerCase().includes('show')) {
+          if (newText !== originalText) {
             console.log(`  ✓ Toggle successful: "${originalText}" → "${newText}"`);
           } else {
             console.log(`  ⚠️ Toggle may have failed (text unchanged)`);
@@ -259,7 +276,7 @@ async function expandAllAlternates() {
 
       expandPromises.push(promise);
     } else {
-      console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded or not a toggle`);
+      console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded (text: "${btnText.substring(0, 30)}")`);
     }
   }
 
@@ -290,7 +307,8 @@ function getSubjectCode(subjectName) {
     'Chemistry': 'CHEM',
     'Biology': 'LIFESCI',
     'Education': 'EDUC',
-    'Nursing': 'NURSING'
+    'Nursing': 'NURSING',
+    'Arts and Architecture': 'ARTS&ARC'
     // Add more as needed
   };
 
@@ -454,6 +472,7 @@ function extractClasses() {
       console.log(`  → Created alternate: ${className} Alt ${alternateNumber} = ${alternateCourseName}`);
     }
     classAlternates.get(alternateNumber).sections.push(section);
+    console.log(`  → Added section to ${className} Alt ${alternateNumber} (${alternateCourseName}): ${section.type} ${section.sectionNumber}`);
 
     if (isEnrolled) {
       console.log(`  → Also added to planMap[${className}][Alt ${alternateNumber}]`);
@@ -1023,6 +1042,13 @@ function displayResults(data) {
         const blockedAlternates = [];
 
         planClass.alternates.forEach(alt => {
+          console.log(`\n[DISPLAY] Processing ${planClass.name} Alt ${alt.alternateNumber}:`);
+          console.log(`  courseName: ${alt.courseName}`);
+          console.log(`  sections: ${alt.sections.length}`);
+          alt.sections.forEach(sec => {
+            console.log(`    - ${sec.type} ${sec.sectionNumber}: ${sec.status} (enrolled: ${sec.isEnrolled})`);
+          });
+
           const altLabel = alt.alternateNumber === 0 ? `${planClass.name} Primary Plan` : `${alt.courseName} (Alt ${alt.alternateNumber} for ${planClass.name})`;
 
           // Check if this alternate is currently enrolled
@@ -1060,13 +1086,22 @@ function displayResults(data) {
           }
 
           const status = !allOpen ? 'CLOSED' : hasConflict ? 'CONFLICT' : 'VIABLE';
+          console.log(`  → Status: ${status} (allOpen: ${allOpen}, hasConflict: ${hasConflict})`);
 
           if (status === 'VIABLE') {
+            console.log(`  → Adding to VIABLE alternates`);
             viableAlternates.push({ alt, altLabel, isEnrolled });
           } else {
+            console.log(`  → Adding to BLOCKED alternates (reason: ${!allOpen ? 'Class full' : conflictDetail})`);
             blockedAlternates.push({ alt, altLabel, reason: !allOpen ? 'Class full' : conflictDetail, isEnrolled });
           }
         });
+
+        console.log(`\n[DISPLAY SUMMARY for ${planClass.name}]`);
+        console.log(`  Viable alternates: ${viableAlternates.length}`);
+        viableAlternates.forEach(v => console.log(`    - ${v.altLabel}`));
+        console.log(`  Blocked alternates: ${blockedAlternates.length}`);
+        blockedAlternates.forEach(b => console.log(`    - ${b.altLabel} (${b.reason})`));
 
         // Show viable alternates
         if (viableAlternates.length > 0) {
