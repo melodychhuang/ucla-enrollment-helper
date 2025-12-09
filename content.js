@@ -234,8 +234,9 @@ async function expandAllAlternates() {
 
       console.log(`\n➤ CLICKING [${classContext}]: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
 
-      // Extract panel ID from button ID (altTog12345 → altPanel12345)
-      const panelId = btn.id ? btn.id.replace('altTog', 'altPanel') : null;
+      // Extract panel ID from button ID
+      // Button: altTog25668586 → Panel: altPanel-25668586 (note the dash!)
+      const panelId = btn.id ? btn.id.replace('altTog', 'altPanel-') : null;
 
       // Create a promise that waits for the panel to actually appear
       const promise = (async () => {
@@ -568,83 +569,76 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Determine className - try multiple strategies
     let className = null;
+    let fromAlternate = false;
 
-    // Strategy 1: Get from row ID (works for primary classes)
-    const rowId = row.id || '';
-    const rowIdMatch = rowId.match(/ctrl(\d+)_sectionListView/);
-    if (rowIdMatch) {
-      className = classNameMap.get(rowIdMatch[1]);
-    }
+    // Check if we're in an alternate panel FIRST
+    const altPanel = row.closest('div[id^="altPanel"]');
 
-    // Strategy 2: If in alternate panel, find from closest label
-    if (!className) {
-      const altPanel = row.closest('div[id^="altPanel"]');
-      if (altPanel) {
-        // Find all "Alternate X:" labels in this panel
-        const labels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
+    if (altPanel) {
+      // Strategy A: We're in an alternate panel - find from closest label
+      const labels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
 
-        // Find the closest label that comes BEFORE this row
-        let closestLabel = null;
-        let closestDistance = Infinity;
+      // Find the closest label that comes BEFORE this row
+      let closestLabel = null;
+      let closestDistance = Infinity;
 
-        for (const label of labels) {
-          const position = label.compareDocumentPosition(row);
-          const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      for (const label of labels) {
+        const position = label.compareDocumentPosition(row);
+        const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
-          if (labelBeforeRow) {
-            const allElements = Array.from(altPanel.querySelectorAll('*'));
-            const labelIdx = allElements.indexOf(label);
-            const rowIdx = allElements.indexOf(row);
-            const distance = rowIdx - labelIdx;
+        if (labelBeforeRow) {
+          const allElements = Array.from(altPanel.querySelectorAll('*'));
+          const labelIdx = allElements.indexOf(label);
+          const rowIdx = allElements.indexOf(row);
+          const distance = rowIdx - labelIdx;
 
-            if (distance > 0 && distance < closestDistance) {
-              closestDistance = distance;
-              closestLabel = label;
-            }
+          if (distance > 0 && distance < closestDistance) {
+            closestDistance = distance;
+            closestLabel = label;
           }
         }
+      }
 
-        if (closestLabel) {
-          // Extract className from the label
-          const labelId = closestLabel.id.replace('crsLabel', '');
-          className = classNameMap.get(labelId);
-          console.log(`  [ALT STRATEGY] Found className from label ${closestLabel.id}: ${className}`);
-        }
+      if (closestLabel) {
+        // Extract className from the label
+        const labelId = closestLabel.id.replace('crsLabel', '');
+        className = classNameMap.get(labelId);
+        fromAlternate = true;
+        console.log(`  [ALT STRATEGY] Found className from label ${closestLabel.id}: ${className}`);
+      }
+    } else {
+      // Strategy B: Not in alternate panel - use row ID (for primary classes)
+      const rowId = row.id || '';
+      const rowIdMatch = rowId.match(/ctrl(\d+)_sectionListView/);
+      if (rowIdMatch) {
+        className = classNameMap.get(rowIdMatch[1]);
+        console.log(`  [PRIMARY STRATEGY] Found className from row ID ctrl${rowIdMatch[1]}: ${className}`);
       }
     }
 
     if (!className) {
-      const rowIdShort = rowId.substring(0, 70);
-      console.log(`    REJECT (no className): Row ${rowIdShort}, tried both row ID and alternate label strategies`);
+      const rowIdShort = (row.id || '').substring(0, 70);
+      console.log(`    REJECT (no className): Row ${rowIdShort}`);
       return null;
     }
+
+    console.log(`\n[EXTRACT DEBUG] Processing ${className} ${sectionText}`);
+    console.log(`  Row ID: ${row.id || 'none'}`);
+    console.log(`  In altPanel: ${altPanel ? altPanel.id : 'NO'}`);
+    console.log(`  Source: ${fromAlternate ? 'ALTERNATE LABEL' : 'ROW ID'}`);
 
     // Determine which alternate this section belongs to
     let alternateNumber = 0; // 0 = primary/main plan, 1+ = alternates
 
-    // Try multiple patterns to detect if this is in an alternate section
-    const altPanel = row.closest('div[id^="altPanel"]');
-    const altDiv = row.closest('div[id*="alt"]'); // Any div with 'alt' in ID
-    const altContainer = altPanel || altDiv;
-
-    console.log(`\n[EXTRACT DEBUG] Processing ${className} ${sectionText}`);
-    console.log(`  Row ID: ${rowId}`);
-    console.log(`  In altPanel: ${altPanel ? altPanel.id : 'NO'}`);
-    console.log(`  In altDiv: ${altDiv ? altDiv.id : 'NO'}`);
-    console.log(`  Parent div IDs: ${Array.from(row.parentElement?.parentElement?.parentElement?.querySelectorAll('div[id]') || []).slice(0, 3).map(d => d.id).join(', ')}`);
-
-    if (altContainer) {
+    if (altPanel) {
       // This section is within an alternate panel
       // Extract the subject code from className (e.g., "STATS" from "STATS 20")
       const classSubject = className.split(' ')[0]; // "STATS", "CLUSTER", "MATH", etc.
 
       console.log(`  Searching for Alternate label matching subject: ${classSubject}...`);
 
-      // NEW STRATEGY: Find the closest "Alternate X: Subject" label that comes BEFORE this row
-      // All alternates are in one big table, so we can't use table matching
-      // Instead, we look for the label that precedes this row in DOM order
-
-      const allLabels = Array.from(altContainer.querySelectorAll('p[id^="crsLabel"]'));
+      // Find the closest "Alternate X: Subject" label that comes BEFORE this row
+      const allLabels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
       let closestLabel = null;
       let closestDistance = Infinity;
 
@@ -665,8 +659,7 @@ function extractSectionFromRow(row, classNameMap) {
 
             if (labelBeforeRow) {
               // Calculate "distance" by counting elements between label and row
-              // Use a simple heuristic: smaller index difference = closer
-              const allElements = Array.from(altContainer.querySelectorAll('*'));
+              const allElements = Array.from(altPanel.querySelectorAll('*'));
               const labelIdx = allElements.indexOf(label);
               const rowIdx = allElements.indexOf(row);
               const distance = rowIdx - labelIdx;
@@ -683,14 +676,12 @@ function extractSectionFromRow(row, classNameMap) {
 
       if (closestLabel) {
         alternateNumber = closestLabel.number;
-        console.log(`  ✓✓✓ MATCHED closest label: Alt ${alternateNumber} (distance: ${closestLabel.distance})`);
+        console.log(`  ✓ MATCHED closest label: Alt ${alternateNumber} (distance: ${closestLabel.distance})`);
       } else {
-        console.log(`  ⚠️ No matching label found before this row`);
-      }
-
-      if (alternateNumber === 0) {
-        console.log(`  ⚠️⚠️⚠️ Still no match - defaulting to Alt 1`);
-        alternateNumber = 1;
+        console.warn(`  ⚠️ No matching Alternate label found - this shouldn't happen!`);
+        console.warn(`  ⚠️ Section in altPanel but can't find its alternate number`);
+        // Don't default to Alt 1 - this is likely a bug
+        return null;
       }
     } else {
       console.log(`  → Primary plan (not in altPanel)`);
