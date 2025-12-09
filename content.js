@@ -38,7 +38,8 @@ function createUI() {
       box-shadow: 0 8px 32px rgba(0,0,0,0.15);
       z-index: 10000;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
     
     .eh-header {
@@ -78,8 +79,9 @@ function createUI() {
     
     .eh-content {
       padding: 16px;
-      max-height: calc(90vh - 60px);
+      flex: 1;
       overflow-y: auto;
+      overflow-x: hidden;
     }
     
     .eh-status {
