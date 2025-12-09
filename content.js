@@ -1052,7 +1052,9 @@ function displayResults(data) {
           const altLabel = alt.alternateNumber === 0 ? `${planClass.name} Primary Plan` : `${alt.courseName} (Alt ${alt.alternateNumber} for ${planClass.name})`;
 
           // Check if this alternate is currently enrolled
-          const isEnrolled = alt.sections.every(sec => sec.isEnrolled);
+          // Either all sections are marked as enrolled, OR the alternate course name matches an enrolled class
+          const isEnrolled = alt.sections.every(sec => sec.isEnrolled) ||
+                             enrolledClasses.some(enrolled => enrolled.name === alt.courseName);
 
           // Check if all sections are open (or enrolled - enrolled sections count as "available")
           const allOpen = alt.sections.every(sec => {
