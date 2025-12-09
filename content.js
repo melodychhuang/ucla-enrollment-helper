@@ -1072,9 +1072,9 @@ function displayResults(data) {
 
           for (const planSec of alt.sections) {
             for (const enrolledSec of enrolledSections) {
-              // Skip if this is the same class (we're checking if we can switch within this class)
+              // Skip if this alternate IS the enrolled class (e.g., EDUC 35 alternate matches EDUC 35 enrolled)
               const enrolledClass = enrolledClasses.find(c => c.sections.includes(enrolledSec));
-              if (enrolledClass.name === planClass.name) continue;
+              if (enrolledClass.name === planClass.name || enrolledClass.name === alt.courseName) continue;
 
               if (hasTimeConflict(planSec, enrolledSec)) {
                 hasConflict = true;
