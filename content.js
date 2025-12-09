@@ -234,42 +234,23 @@ async function expandAllAlternates() {
 
       console.log(`\n➤ CLICKING [${classContext}]: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
 
-      // Extract panel ID from button ID
-      // Button: altTog25668586 → Panel: altPanel-25668586 (note the dash!)
-      const panelId = btn.id ? btn.id.replace('altTog', 'altPanel-') : null;
-
-      // Create a promise that waits for the panel to actually appear
+      // Create a promise that waits for the button to toggle
       const promise = (async () => {
         try {
+          const originalText = btn.textContent.trim();
           btn.click();
           expandedCount++;
 
-          if (panelId) {
-            // Poll for panel to appear
-            let attempts = 0;
-            const maxAttempts = 60; // 3 seconds max (60 * 50ms)
+          // Just wait a short time for the panel content to appear
+          // Don't block too long - UCLA page is slow
+          await new Promise(resolve => setTimeout(resolve, 200));
 
-            while (attempts < maxAttempts) {
-              await new Promise(resolve => setTimeout(resolve, 50));
-              attempts++;
-
-              const panel = document.getElementById(panelId);
-              if (panel && panel.style.display !== 'none') {
-                // Panel is visible, check if it has section rows
-                const sectionRows = Array.from(panel.querySelectorAll('tr')).filter(
-                  row => row.querySelectorAll('td').length === 9
-                );
-                console.log(`  ✓ Panel ${panelId} appeared with ${sectionRows.length} section rows (after ${attempts * 50}ms)`);
-                return;
-              }
-            }
-
-            // Timeout - panel didn't appear
-            console.warn(`  ⚠️ Panel ${panelId} didn't appear after ${maxAttempts * 50}ms`);
+          // Check if button text changed (from "Show" to "Hide")
+          const newText = btn.textContent.trim();
+          if (newText !== originalText && !newText.toLowerCase().includes('show')) {
+            console.log(`  ✓ Toggle successful: "${originalText}" → "${newText}"`);
           } else {
-            // No panel ID, just wait a bit
-            await new Promise(resolve => setTimeout(resolve, 500));
-            console.log(`  ✓ Clicked ${classContext} (no panel ID to verify)`);
+            console.log(`  ⚠️ Toggle may have failed (text unchanged)`);
           }
         } catch (e) {
           console.log(`  ✗ Click failed:`, e.message);
@@ -284,13 +265,13 @@ async function expandAllAlternates() {
 
   // Wait for all expansions to complete
   await Promise.all(expandPromises);
-  console.log(`\n=== All ${expandedCount} alternate panels verified ===`);
+  console.log(`\n=== All ${expandedCount} alternate panels clicked ===`);
 
   // Set flag to prevent re-expanding
   alternatesExpanded = true;
 
   // Small final delay to ensure all DOM updates are complete
-  await new Promise(resolve => setTimeout(resolve, 300));
+  await new Promise(resolve => setTimeout(resolve, 500));
   console.log('✓ Ready to scan sections\n');
 }
 
