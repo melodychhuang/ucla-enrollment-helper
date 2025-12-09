@@ -221,9 +221,8 @@ async function expandAllAlternates() {
   });
 
   let expandedCount = 0;
-  const expandPromises = [];
 
-  // Click buttons in PARALLEL for speed (race condition fixed by immediate flag setting)
+  // Click buttons SEQUENTIALLY for reliability (one at a time ensures all open)
   for (const btn of altButtons) {
     // Check if button text contains "Show" (meaning it's collapsed)
     const btnText = btn.textContent.trim().toLowerCase();
@@ -254,35 +253,28 @@ async function expandAllAlternates() {
 
       console.log(`\n➤ CLICKING [${classContext}]: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
 
-      // Create async promise for parallel execution
-      const promise = (async () => {
-        try {
-          const originalText = btn.textContent.trim();
-          btn.click();
-          expandedCount++;
+      try {
+        const originalText = btn.textContent.trim();
+        btn.click();
+        expandedCount++;
 
-          // Wait for toggle to complete
-          await new Promise(resolve => setTimeout(resolve, 250));
+        // Wait for toggle to complete (balanced: reliable but not too slow)
+        await new Promise(resolve => setTimeout(resolve, 400));
 
-          const newText = btn.textContent.trim();
-          if (newText !== originalText) {
-            console.log(`  ✓ Toggle successful: "${originalText}" → "${newText}"`);
-          } else {
-            console.log(`  ⚠️ Toggle may have failed (text unchanged)`);
-          }
-        } catch (e) {
-          console.log(`  ✗ Click failed:`, e.message);
+        const newText = btn.textContent.trim();
+        if (newText !== originalText) {
+          console.log(`  ✓ Toggle successful: "${originalText}" → "${newText}"`);
+        } else {
+          console.log(`  ⚠️ Toggle may have failed (text unchanged)`);
         }
-      })();
-
-      expandPromises.push(promise);
+      } catch (e) {
+        console.log(`  ✗ Click failed:`, e.message);
+      }
     } else {
       console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded or not a toggle (text: "${btnText.substring(0, 30)}")`);
     }
   }
 
-  // Wait for all clicks to complete in parallel
-  await Promise.all(expandPromises);
   console.log(`\n=== All ${expandedCount} alternate panels clicked ===`);
 
   // Small final delay to ensure all DOM updates are complete
