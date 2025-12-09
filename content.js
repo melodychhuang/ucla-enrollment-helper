@@ -1279,16 +1279,81 @@ function displayResults(data) {
 
         html += '</div>';
       } else {
+        // No compatible plans - show "What If" scenarios
         html += `<div class="eh-section" style="border-left-color: #f59e0b; margin-top: 16px;">
           <div style="background: #fef3c7; padding: 12px; border-radius: 6px;">
             <div style="font-size: 11px; font-weight: 600; color: #92400e; margin-bottom: 4px;">
               ⚠️ No Compatible Plans Found
             </div>
             <div style="font-size: 10px; color: #78350f;">
-              All plan combinations conflict with your enrolled classes or each other. Try adjusting your current schedule.
+              All plan combinations conflict with your enrolled classes or each other.
             </div>
           </div>
         </div>`;
+
+        // Generate "What If" scenarios by trying to drop each enrolled class
+        html += `<div class="eh-section" style="border-left-color: #8b5cf6; margin-top: 16px;">
+          <div class="eh-section-title">💭 What If Plans</div>
+          <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
+            Scenarios if you drop an enrolled class:
+          </div>`;
+
+        let foundWhatIfScenarios = false;
+
+        // Try removing each enrolled class one by one
+        enrolledClasses.forEach(droppedClass => {
+          // Get enrolled sections WITHOUT this class
+          const remainingEnrolledSections = enrolledSections.filter(sec => {
+            const secClass = enrolledClasses.find(c => c.sections.includes(sec));
+            return secClass.name !== droppedClass.name;
+          });
+
+          // Find valid combinations without this enrolled class
+          const whatIfCombos = findValidPlanCombinations(planClasses, remainingEnrolledSections);
+
+          if (whatIfCombos.length > 0) {
+            foundWhatIfScenarios = true;
+            html += `<div style="background: #f3e8ff; padding: 10px; border-radius: 6px; margin-bottom: 10px;">
+              <div style="font-size: 11px; font-weight: 600; color: #6b21a8; margin-bottom: 6px;">
+                🔄 If you drop ${droppedClass.name}: ${whatIfCombos.length} plan${whatIfCombos.length > 1 ? 's' : ''} available
+              </div>`;
+
+            // Show first 3 what-if plans
+            const displayLimit = Math.min(3, whatIfCombos.length);
+            for (let i = 0; i < displayLimit; i++) {
+              const { sections, alternateLabels } = whatIfCombos[i];
+              const planLetter = String.fromCharCode(65 + i);
+
+              html += `<div style="background: white; padding: 6px; border-radius: 4px; margin: 6px 0; border-left: 3px solid #a78bfa;">
+                <div style="font-size: 10px; font-weight: 600; color: #7c3aed; margin-bottom: 4px;">Plan ${planLetter}:</div>`;
+
+              alternateLabels.forEach(altInfo => {
+                const altLabel = altInfo.altNumber === 0 ? 'Primary' : `Alt ${altInfo.altNumber}`;
+                html += `<div style="font-size: 9px; color: #6b21a8; margin: 2px 0;">
+                  • ${altInfo.className} ${altLabel}${altInfo.courseName !== altInfo.className ? ` (${altInfo.courseName})` : ''}
+                </div>`;
+              });
+
+              html += '</div>';
+            }
+
+            if (whatIfCombos.length > displayLimit) {
+              html += `<div style="font-size: 9px; color: #7c3aed; font-style: italic; margin-top: 4px;">
+                +${whatIfCombos.length - displayLimit} more plan${whatIfCombos.length - displayLimit > 1 ? 's' : ''}
+              </div>`;
+            }
+
+            html += '</div>';
+          }
+        });
+
+        if (!foundWhatIfScenarios) {
+          html += `<div style="font-size: 10px; color: #6b7280; font-style: italic; padding: 10px;">
+            No viable scenarios found even after dropping enrolled classes.
+          </div>`;
+        }
+
+        html += '</div>';
       }
     }
 
