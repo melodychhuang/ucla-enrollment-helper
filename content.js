@@ -625,7 +625,7 @@ function extractSectionFromRow(row, classNameMap) {
 
     // Determine which alternate this section belongs to AND the alternate's course name
     let alternateNumber = 0; // 0 = primary/main plan, 1+ = alternates
-    let alternateCourse name = className; // For alternates, this will be different from className
+    let alternateCourseName = className; // For alternates, this will be different from className
 
     if (altPanel) {
       // This section is within an alternate panel
