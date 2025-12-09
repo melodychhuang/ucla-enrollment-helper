@@ -49,6 +49,7 @@ function createUI() {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      border-radius: 12px 12px 0 0;
     }
     
     .eh-title {
@@ -1031,7 +1032,7 @@ function displayResults(data) {
         const trueAlternatesCount = planClass.alternates.filter(alt => alt.alternateNumber > 0).length;
 
         html += `<div class="eh-section" style="border-left-color: #3b82f6; margin-top: 16px;">
-          <div class="eh-section-title">📋 ${planClass.name} Compatibility Analysis</div>
+          <div class="eh-section-title">📋 ${planClass.name}</div>
           <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
             Total: ${trueAlternatesCount} alternate${trueAlternatesCount !== 1 ? 's' : ''} found
           </div>`;
@@ -1136,10 +1137,7 @@ function displayResults(data) {
         if (blockedAlternates.length > 0) {
           html += `<div style="background: #fef2f2; padding: 10px; border-radius: 6px;">
             <div style="font-size: 11px; font-weight: 600; color: #dc2626; margin-bottom: 6px;">
-              ❌ ${blockedAlternates.length} Unavailable Option${blockedAlternates.length > 1 ? 's' : ''}
-            </div>
-            <div style="font-size: 9px; color: #7f1d1d; margin-bottom: 6px; font-style: italic;">
-              These alternates can't be used because they're either full OR conflict with your other enrolled classes:
+              ❌ Unavailable: Full or Conflict
             </div>`;
 
           blockedAlternates.forEach(({ alt, altLabel, reason }) => {
