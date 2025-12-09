@@ -420,9 +420,9 @@ function extractClasses() {
       return;
     }
 
-    const { className, section, alternateNumber } = sectionData;
+    const { className, alternateCourseName, section, alternateNumber } = sectionData;
 
-    console.log(`[ROW ${rowIdx}] ${className} ${section.type} ${section.sectionNumber} → Assigned to Alt ${alternateNumber}`);
+    console.log(`[ROW ${rowIdx}] PRIMARY: ${className}, Alt ${alternateNumber}: ${alternateCourseName} ${section.type} ${section.sectionNumber}`);
 
     // Check if this is enrolled (has icon-ok) AND NOT in an alternate panel
     const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
@@ -447,10 +447,13 @@ function extractClasses() {
     }
     const classAlternates = planMap.get(className);
     if (!classAlternates.has(alternateNumber)) {
-      classAlternates.set(alternateNumber, []);
-      console.log(`  → Created new alternate entry: ${className} Alt ${alternateNumber}`);
+      classAlternates.set(alternateNumber, {
+        courseName: alternateCourseName,
+        sections: []
+      });
+      console.log(`  → Created alternate: ${className} Alt ${alternateNumber} = ${alternateCourseName}`);
     }
-    classAlternates.get(alternateNumber).push(section);
+    classAlternates.get(alternateNumber).sections.push(section);
 
     if (isEnrolled) {
       console.log(`  → Also added to planMap[${className}][Alt ${alternateNumber}]`);
@@ -473,15 +476,16 @@ function extractClasses() {
 
     // Convert the alternates map to an array of alternate objects
     const alternates = [];
-    alternatesMap.forEach((sections, altNumber) => {
-      console.log(`  → RAW Alternate ${altNumber}: ${sections.length} sections`);
-      sections.forEach(sec => {
+    alternatesMap.forEach((altData, altNumber) => {
+      console.log(`  → RAW Alternate ${altNumber} (${altData.courseName}): ${altData.sections.length} sections`);
+      altData.sections.forEach(sec => {
         console.log(`      - ${sec.type} ${sec.sectionNumber} (${sec.status})`);
       });
 
       alternates.push({
         alternateNumber: altNumber,
-        sections: sections
+        courseName: altData.courseName,
+        sections: altData.sections
       });
     });
 
@@ -556,36 +560,47 @@ function extractSectionFromRow(row, classNameMap) {
     const altPanel = row.closest('div[id^="altPanel"]');
 
     if (altPanel) {
-      // Strategy A: We're in an alternate panel - find from closest label
-      const labels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
+      // Strategy A: We're in an alternate panel - find PRIMARY class that owns this panel
+      // Panel ID format: altPanel-25668586 where 25668586 is the primary class label ID
+      const panelId = altPanel.id; // e.g., "altPanel-25668586"
+      const primaryClassLabelId = panelId.replace('altPanel-', ''); // "25668586"
 
-      // Find the closest label that comes BEFORE this row
-      let closestLabel = null;
-      let closestDistance = Infinity;
+      // Look up the PRIMARY class name from this label ID
+      className = classNameMap.get(primaryClassLabelId);
 
-      for (const label of labels) {
-        const position = label.compareDocumentPosition(row);
-        const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      if (className) {
+        fromAlternate = true;
+        console.log(`  [ALT STRATEGY] Panel ${panelId} belongs to PRIMARY class: ${className} (from label ${primaryClassLabelId})`);
+      } else {
+        // Fallback: try finding from closest label
+        const labels = Array.from(altPanel.querySelectorAll('p[id^="crsLabel"]'));
 
-        if (labelBeforeRow) {
-          const allElements = Array.from(altPanel.querySelectorAll('*'));
-          const labelIdx = allElements.indexOf(label);
-          const rowIdx = allElements.indexOf(row);
-          const distance = rowIdx - labelIdx;
+        // Find the closest label that comes BEFORE this row
+        let closestLabel = null;
+        let closestDistance = Infinity;
 
-          if (distance > 0 && distance < closestDistance) {
-            closestDistance = distance;
-            closestLabel = label;
+        for (const label of labels) {
+          const position = label.compareDocumentPosition(row);
+          const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+          if (labelBeforeRow) {
+            const allElements = Array.from(altPanel.querySelectorAll('*'));
+            const labelIdx = allElements.indexOf(label);
+            const rowIdx = allElements.indexOf(row);
+            const distance = rowIdx - labelIdx;
+
+            if (distance > 0 && distance < closestDistance) {
+              closestDistance = distance;
+              closestLabel = label;
+            }
           }
         }
-      }
 
-      if (closestLabel) {
-        // Extract className from the label
-        const labelId = closestLabel.id.replace('crsLabel', '');
-        className = classNameMap.get(labelId);
-        fromAlternate = true;
-        console.log(`  [ALT STRATEGY] Found className from label ${closestLabel.id}: ${className}`);
+        if (closestLabel) {
+          // This gives us the ALTERNATE's course name, but we need the PRIMARY
+          const labelId = closestLabel.id.replace('crsLabel', '');
+          console.warn(`  [FALLBACK] Using alternate label ${closestLabel.id}, but need primary class!`);
+        }
       }
     } else {
       // Strategy B: Not in alternate panel - use row ID (for primary classes)
@@ -603,13 +618,14 @@ function extractSectionFromRow(row, classNameMap) {
       return null;
     }
 
-    console.log(`\n[EXTRACT DEBUG] Processing ${className} ${sectionText}`);
+    console.log(`\n[EXTRACT DEBUG] Processing section in ${fromAlternate ? 'ALTERNATE' : 'PRIMARY'} for class: ${className}`);
+    console.log(`  Section: ${sectionText}`);
     console.log(`  Row ID: ${row.id || 'none'}`);
     console.log(`  In altPanel: ${altPanel ? altPanel.id : 'NO'}`);
-    console.log(`  Source: ${fromAlternate ? 'ALTERNATE LABEL' : 'ROW ID'}`);
 
-    // Determine which alternate this section belongs to
+    // Determine which alternate this section belongs to AND the alternate's course name
     let alternateNumber = 0; // 0 = primary/main plan, 1+ = alternates
+    let alternateCourse name = className; // For alternates, this will be different from className
 
     if (altPanel) {
       // This section is within an alternate panel
@@ -632,24 +648,39 @@ function extractSectionFromRow(row, classNameMap) {
           const labelSubject = altMatch[2].trim();
           const labelSubjectCode = getSubjectCode(labelSubject);
 
-          // Only consider labels for this class
-          if (labelSubjectCode === classSubject) {
-            // Check if label comes before row in DOM
-            const position = label.compareDocumentPosition(row);
-            const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+          // Get the next sibling to find the course number
+          const nextP = label.nextElementSibling;
+          let alternateCourseFullName = labelSubjectCode; // Default
 
-            if (labelBeforeRow) {
-              // Calculate "distance" by counting elements between label and row
-              const allElements = Array.from(altPanel.querySelectorAll('*'));
-              const labelIdx = allElements.indexOf(label);
-              const rowIdx = allElements.indexOf(row);
-              const distance = rowIdx - labelIdx;
+          if (nextP && nextP.tagName === 'P') {
+            const courseText = nextP.textContent;
+            const courseMatch = courseText.match(/^([A-Z]|\d{1,3}[A-Z]?)\s*[-–—]/);
+            if (courseMatch) {
+              const courseNumber = courseMatch[1];
+              alternateCourseFullName = `${labelSubjectCode} ${courseNumber}`;
+            }
+          }
 
-              if (distance > 0 && distance < closestDistance) {
-                closestDistance = distance;
-                closestLabel = { number: altNum, text: labelText, distance };
-                console.log(`    Candidate: Alt ${altNum} (distance: ${distance})`);
-              }
+          // Check if label comes before row in DOM
+          const position = label.compareDocumentPosition(row);
+          const labelBeforeRow = (position & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+          if (labelBeforeRow) {
+            // Calculate "distance" by counting elements between label and row
+            const allElements = Array.from(altPanel.querySelectorAll('*'));
+            const labelIdx = allElements.indexOf(label);
+            const rowIdx = allElements.indexOf(row);
+            const distance = rowIdx - labelIdx;
+
+            if (distance > 0 && distance < closestDistance) {
+              closestDistance = distance;
+              closestLabel = {
+                number: altNum,
+                text: labelText,
+                distance,
+                courseName: alternateCourseFullName
+              };
+              console.log(`    Candidate: Alt ${altNum} = ${alternateCourseFullName} (distance: ${distance})`);
             }
           }
         }
@@ -657,11 +688,11 @@ function extractSectionFromRow(row, classNameMap) {
 
       if (closestLabel) {
         alternateNumber = closestLabel.number;
-        console.log(`  ✓ MATCHED closest label: Alt ${alternateNumber} (distance: ${closestLabel.distance})`);
+        alternateCourseName = closestLabel.courseName;
+        console.log(`  ✓ MATCHED: Alt ${alternateNumber} = ${alternateCourseName} (for primary class ${className})`);
       } else {
         console.warn(`  ⚠️ No matching Alternate label found - this shouldn't happen!`);
         console.warn(`  ⚠️ Section in altPanel but can't find its alternate number`);
-        // Don't default to Alt 1 - this is likely a bug
         return null;
       }
     } else {
@@ -712,10 +743,11 @@ function extractSectionFromRow(row, classNameMap) {
       status: statusText
     };
 
-    console.log(`✓ Extracted: ${className} ${type} ${sectionNumber}, ${days.join('')} ${startTime}-${endTime} [Alt ${alternateNumber}]`);
+    console.log(`✓ Extracted: ${className} Alt ${alternateNumber} (${alternateCourseName}) ${type} ${sectionNumber}, ${days.join('')} ${startTime}-${endTime}`);
 
     return {
-      className,
+      className, // PRIMARY class name (e.g., EDUC 10)
+      alternateCourseName, // Course name for this alternate (e.g., EDUC 35)
       section,
       alternateNumber
     };
@@ -991,7 +1023,7 @@ function displayResults(data) {
         const blockedAlternates = [];
 
         planClass.alternates.forEach(alt => {
-          const altLabel = alt.alternateNumber === 0 ? `${planClass.name} Primary Plan` : `${planClass.name} Alternate ${alt.alternateNumber}`;
+          const altLabel = alt.alternateNumber === 0 ? `${planClass.name} Primary Plan` : `${alt.courseName} (Alt ${alt.alternateNumber} for ${planClass.name})`;
 
           // Check if this alternate is currently enrolled
           const isEnrolled = alt.sections.every(sec => sec.isEnrolled);
@@ -1045,9 +1077,10 @@ function displayResults(data) {
 
           viableAlternates.forEach(({ alt, altLabel, isEnrolled }) => {
             const enrolledBadge = isEnrolled ? ' <span style="background: #10b981; color: white; padding: 1px 4px; border-radius: 3px; font-size: 8px;">CURRENT</span>' : '';
+            const courseLabel = alt.alternateNumber === 0 ? altLabel : `${alt.courseName} (Alternate ${alt.alternateNumber})`;
 
             html += `<div style="margin: 6px 0; padding: 6px; background: ${isEnrolled ? '#d1fae5' : 'white'}; border-radius: 4px; border-left: 3px solid ${isEnrolled ? '#047857' : '#10b981'};">
-              <div style="font-size: 10px; font-weight: 600; color: #047857;">${altLabel}${enrolledBadge}</div>`;
+              <div style="font-size: 10px; font-weight: 600; color: #047857;">${courseLabel}${enrolledBadge}</div>`;
 
             alt.sections.forEach(sec => {
               const daysStr = sec.schedule.days.join('');
@@ -1076,8 +1109,9 @@ function displayResults(data) {
             </div>`;
 
           blockedAlternates.forEach(({ alt, altLabel, reason }) => {
+            const courseLabel = alt.alternateNumber === 0 ? altLabel : `${alt.courseName} (Alternate ${alt.alternateNumber})`;
             html += `<div style="margin: 4px 0; padding: 4px; font-size: 9px; color: #991b1b;">
-              ${altLabel}: ${reason}
+              ${courseLabel}: ${reason}
             </div>`;
           });
 
