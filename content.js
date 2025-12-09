@@ -132,8 +132,7 @@ function toggleMonitoring() {
     btn.textContent = 'Start Monitor';
     btn.classList.remove('eh-btn-stop');
     updateContent('<div class="eh-status">Monitoring stopped</div>');
-    // Reset alternates flag in case user wants to restart
-    alternatesExpanded = false;
+    // DON'T reset alternatesExpanded - keep dropdowns open across stop/start
   } else {
     monitoring = true;
     btn.textContent = 'Stop Monitor';
