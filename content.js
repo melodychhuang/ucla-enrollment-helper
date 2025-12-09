@@ -17,7 +17,7 @@ function createUI() {
   panel.id = 'enrollment-helper-panel';
   panel.innerHTML = `
     <div class="eh-header">
-      <div class="eh-title">⚡ Enrollment Helper</div>
+      <div class="eh-title">💡 Enrollment Helper</div>
       <button id="eh-toggle" class="eh-btn-primary">Start Monitor</button>
     </div>
     <div id="eh-content" class="eh-content">
