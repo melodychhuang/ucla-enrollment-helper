@@ -219,8 +219,8 @@ async function expandAllAlternates() {
   });
 
   let expandedCount = 0;
-  const expandPromises = [];
 
+  // Click buttons SEQUENTIALLY to avoid race conditions
   for (const btn of altButtons) {
     // Check if button text contains "Show" (meaning it's collapsed)
     const btnText = btn.textContent.trim().toLowerCase();
@@ -251,37 +251,35 @@ async function expandAllAlternates() {
 
       console.log(`\n➤ CLICKING [${classContext}]: ${btn.id || 'no-id'} - "${btn.textContent.trim().substring(0, 40)}"`);
 
-      // Create a promise that waits for the button to toggle
-      const promise = (async () => {
-        try {
-          const originalText = btn.textContent.trim();
-          btn.click();
-          expandedCount++;
+      try {
+        const originalText = btn.textContent.trim();
+        btn.click();
+        expandedCount++;
 
-          // Just wait a short time for the panel content to appear
-          // Don't block too long - UCLA page is slow
-          await new Promise(resolve => setTimeout(resolve, 200));
+        // Wait longer and check multiple times to ensure toggle completes
+        let toggleSuccess = false;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 300));
 
-          // Check if button text changed (from "Show" to "Hide")
           const newText = btn.textContent.trim();
           if (newText !== originalText) {
             console.log(`  ✓ Toggle successful: "${originalText}" → "${newText}"`);
-          } else {
-            console.log(`  ⚠️ Toggle may have failed (text unchanged)`);
+            toggleSuccess = true;
+            break;
           }
-        } catch (e) {
-          console.log(`  ✗ Click failed:`, e.message);
         }
-      })();
 
-      expandPromises.push(promise);
+        if (!toggleSuccess) {
+          console.log(`  ⚠️ Toggle may have failed (text unchanged after 900ms)`);
+        }
+      } catch (e) {
+        console.log(`  ✗ Click failed:`, e.message);
+      }
     } else {
       console.log(`  ⊗ Skipping ${btn.id || 'no-id'} - already expanded (text: "${btnText.substring(0, 30)}")`);
     }
   }
 
-  // Wait for all expansions to complete
-  await Promise.all(expandPromises);
   console.log(`\n=== All ${expandedCount} alternate panels clicked ===`);
 
   // Set flag to prevent re-expanding
@@ -1031,10 +1029,13 @@ function displayResults(data) {
 
       // Analyze each plan class
       planClasses.forEach(planClass => {
+        // Count only true alternates (exclude primary plan which has alternateNumber 0)
+        const trueAlternatesCount = planClass.alternates.filter(alt => alt.alternateNumber > 0).length;
+
         html += `<div class="eh-section" style="border-left-color: #3b82f6; margin-top: 16px;">
           <div class="eh-section-title">📋 ${planClass.name} Compatibility Analysis</div>
           <div style="font-size: 10px; color: #6b7280; margin-bottom: 8px;">
-            Total: ${planClass.alternates.length} alternate${planClass.alternates.length !== 1 ? 's' : ''} found
+            Total: ${trueAlternatesCount} alternate${trueAlternatesCount !== 1 ? 's' : ''} found
           </div>`;
 
         // Check each alternate for conflicts with enrolled
