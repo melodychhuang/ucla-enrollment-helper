@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "UCLA Enrollment Helper",
   "version": "1.0.0",
-  "description": "Helps UCLA students find viable enrollment plans by analyzing class schedules, detecting conflicts, and suggesting alternatives with real-time monitoring.",
+  "description": "Helps UCLA students find viable enrollment plans by analyzing schedules and suggesting conflict-free alternatives.",
   "author": "Melody Huang",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": ["https://be.my.ucla.edu/*"],
