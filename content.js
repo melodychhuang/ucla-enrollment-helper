@@ -439,10 +439,12 @@ function extractClasses() {
 
     console.log(`[ROW ${rowIdx}] PRIMARY: ${className}, Alt ${alternateNumber}: ${alternateCourseName} ${section.type} ${section.sectionNumber}`);
 
-    // Check if this is enrolled (has icon-ok) AND NOT in an alternate panel
+    // Check if this is enrolled (has icon-ok OR status says "Enrolled") AND NOT in an alternate panel
     const isInAlternatePanel = row.closest('div[id^="altPanel"]') !== null;
     const hasEnrollIcon = row.querySelector('.icon-ok') !== null;
-    const isEnrolled = hasEnrollIcon && !isInAlternatePanel;
+    const statusText = sectionData.section.status.toLowerCase();
+    const hasEnrolledStatus = statusText.includes('enrolled');
+    const isEnrolled = (hasEnrollIcon || hasEnrolledStatus) && !isInAlternatePanel;
 
     // Mark the section as enrolled if it is
     section.isEnrolled = isEnrolled;
